@@ -1,6 +1,6 @@
-# Signary — Implementation Roadmap
+# Syne *(formerly Signary)* — Historical Implementation Roadmap
 
-Last reconciled: **2026-12-05**.
+Last reconciled: **2026-12-05** *(Initial recognition workstation baseline snapshot prior to the Syne product re-foundation; later work added two-hand `landmark_mvp4` prototypes, Native Kotlin/Compose Android offline recognition, Tauri Windows packaging, desktop workspace separation, and optional multi-client identity capabilities)*.
 
 ---
 

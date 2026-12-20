@@ -24,6 +24,7 @@ class ClassificationOutput:
     top_candidates: list[dict[str, Any]]
     rejected: bool
     rejection_reason: str | None = None
+    raw_margin: float | None = None
 
 
 def _ext_match(val: float, target_extended: bool) -> float:
@@ -50,7 +51,13 @@ def _conjunctive(terms: list[float]) -> float:
 
 
 class LandmarkCoreClassifier:
-    """Orientation- and scale-invariant anatomical geometry classifier for 12 core gestures."""
+    """Orientation- and scale-invariant anatomical geometry classifier for 12 core gestures.
+
+    Uses a hardcoded `top_raw >= 0.72` heuristic similarity acceptance floor alongside
+    softmax-normalized probability gates (`min_confidence`, `min_margin`). Returned
+    `margin` is always probability-space (`prob_top - prob_second`), while `raw_margin`
+    exposes the raw heuristic score margin (`top_raw - second_raw`).
+    """
 
     def __init__(self, min_confidence: float = 0.62, min_margin: float = 0.14) -> None:
         self.min_confidence = min_confidence
@@ -78,7 +85,7 @@ class LandmarkCoreClassifier:
         raw_scores: dict[str, float] = {}
 
         # 1. Open Palm: all 5 extended + fingers naturally separated (avoid stiff flat-palm confusion with four_fingers)
-        spread_ok = _range_score(features.finger_spread_ratio, 0.18, 1.25)
+        spread_ok = _range_score(features.finger_spread_ratio, 0.15, 1.25)
         raw_scores["open_palm"] = _conjunctive(
             [_ext_match(t, True), _ext_match(i, True), _ext_match(m, True), _ext_match(r, True), _ext_match(p, True), spread_ok]
         )
@@ -128,7 +135,7 @@ class LandmarkCoreClassifier:
         )
 
         # 9. Four Fingers: index, middle, ring, pinky extended; thumb clearly tucked
-        four_thumb_tucked = _range_score(t, 0.0, 0.52)
+        four_thumb_tucked = _range_score(t, 0.0, 0.44)
         raw_scores["four_fingers"] = _conjunctive(
             [four_thumb_tucked, _ext_match(i, True), _ext_match(m, True), _ext_match(r, True), _ext_match(p, True)]
         )
@@ -149,20 +156,21 @@ class LandmarkCoreClassifier:
             [_ext_match(t, True), _ext_match(i, True), l_open, _ext_match(m, False), _ext_match(r, False), _ext_match(p, False)]
         )
 
-        # Convert anatomical match scores into calibrated softmax-like distribution with explicit OOD residual
+        # Convert anatomical match scores into temperature-softmax probability estimates
+        # with an explicit OOD residual anchor at 0.55 (heuristic similarity, not empirically calibrated).
         ordered = sorted(raw_scores.items(), key=lambda kv: kv[1], reverse=True)
         top_id, top_raw = ordered[0]
         second_raw = ordered[1][1]
-        margin = float(top_raw - second_raw)
+        raw_margin = float(top_raw - second_raw)
 
         # Sharpened temperature softmax over conjunctive scores + explicit OOD anchor at 0.55
         logits = np.array([s for _, s in ordered] + [0.55], dtype=np.float64) * 10.0
         exp_l = np.exp(logits - np.max(logits))
         probs = exp_l / np.sum(exp_l)
 
-        calibrated_top_prob = float(probs[0])
-        calibrated_second_prob = float(probs[1])
-        calibrated_margin = float(calibrated_top_prob - calibrated_second_prob)
+        softmax_top_prob = float(probs[0])
+        softmax_second_prob = float(probs[1])
+        prob_margin = float(softmax_top_prob - softmax_second_prob)
 
         candidates = [
             {
@@ -175,22 +183,24 @@ class LandmarkCoreClassifier:
             for idx, (gid, score) in enumerate(ordered[:4])
         ]
 
-        # Reject if anatomical match itself is weak, confidence is low, or top-2 margin is ambiguous
-        if top_raw < 0.72 or calibrated_top_prob < conf_gate:
+        # Reject if anatomical match itself is weak (top_raw < 0.72), confidence is low, or top-2 margin is ambiguous
+        if top_raw < 0.72 or softmax_top_prob < conf_gate:
             return ClassificationOutput(
                 gesture_id=None,
-                confidence=round(float(min(top_raw, calibrated_top_prob)), 4),
-                margin=round(margin, 4),
+                confidence=round(float(min(top_raw, softmax_top_prob)), 4),
+                margin=round(prob_margin, 4),
+                raw_margin=round(raw_margin, 4),
                 top_candidates=candidates,
                 rejected=True,
                 rejection_reason="unsupported_or_low_confidence",
             )
 
-        if margin < 0.08 or calibrated_margin < margin_gate:
+        if raw_margin < 0.08 or prob_margin < margin_gate:
             return ClassificationOutput(
                 gesture_id=None,
-                confidence=round(calibrated_top_prob, 4),
-                margin=round(calibrated_margin, 4),
+                confidence=round(softmax_top_prob, 4),
+                margin=round(prob_margin, 4),
+                raw_margin=round(raw_margin, 4),
                 top_candidates=candidates,
                 rejected=True,
                 rejection_reason="ambiguous_margin",
@@ -198,8 +208,9 @@ class LandmarkCoreClassifier:
 
         return ClassificationOutput(
             gesture_id=top_id,
-            confidence=round(calibrated_top_prob, 4),
-            margin=round(calibrated_margin, 4),
+            confidence=round(softmax_top_prob, 4),
+            margin=round(prob_margin, 4),
+            raw_margin=round(raw_margin, 4),
             top_candidates=candidates,
             rejected=False,
         )

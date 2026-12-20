@@ -40,7 +40,7 @@
       "provenance": {
         "origin": "Original deterministic geometric baseline authored in Signary",
         "license": "MIT",
-        "trainingSet": "None — deterministic geometric rules (not a trained ML model)"
+        "trainingSet": "None \u2014 deterministic geometric rules (not a trained ML model)"
       },
       "metrics": {
         "syntheticBenchmark": {
@@ -64,7 +64,7 @@
       "version": "1.0.0",
       "modelFamily": "asl_cnn",
       "engineType": "cnn_image_classifier",
-      "displayName": "Signary CNN v1 (inherited weights — FAILED EVALUATION)",
+      "displayName": "Signary CNN v1 (inherited weights \u2014 FAILED EVALUATION)",
       "architecture": "Conv2D(32,3x3)-MaxPool-Conv2D(64,3x3)-MaxPool-Conv2D(128,3x3)-MaxPool-Flatten-Dense(128)-Dropout(0.5)-Dense(30,softmax)",
       "inputSize": 64,
       "status": "failed_evaluation",
@@ -80,9 +80,36 @@
         "tflite": "model.tflite"
       },
       "rawClasses": [
-        "A", "A_aug", "B", "C", "D", "E", "F", "G", "H", "I",
-        "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S",
-        "T", "U", "V", "W", "X", "Y", "Z", "del", "nothing", "space"
+        "A",
+        "A_aug",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F",
+        "G",
+        "H",
+        "I",
+        "J",
+        "K",
+        "L",
+        "M",
+        "N",
+        "O",
+        "P",
+        "Q",
+        "R",
+        "S",
+        "T",
+        "U",
+        "V",
+        "W",
+        "X",
+        "Y",
+        "Z",
+        "del",
+        "nothing",
+        "space"
       ],
       "sha256": {
         "keras": "271becca6c79222a7b4dea08e6bfe5f81a8f8895193cba65ced76abdbc571d5c",
@@ -131,11 +158,14 @@
       "provenance": {
         "origin": "Mission 05 temporal sequence foundation scaffold authored in Signary",
         "license": "MIT",
-        "trainingSet": "None — awaits consented multi-participant dynamic sign recordings"
+        "trainingSet": "None \u2014 awaits consented multi-participant dynamic sign recordings"
       },
       "metrics": {
         "humanCorpusEvaluation": null,
-        "targetWindowRange": [16, 24]
+        "targetWindowRange": [
+          16,
+          24
+        ]
       },
       "decisionPolicy": {
         "windowSize": 20,
@@ -146,6 +176,83 @@
         "calibratedOn": "untrained_experimental_scaffold"
       },
       "notes": "EXPERIMENTAL FOUNDATION ONLY: Preserves multi-hand landmarks, palm orientation normals, and temporal kinematics across sequences, but has zero trained dynamic sign weights and remains blocked from default activation or promotion until human evaluation passes."
+    },
+    {
+      "id": "signary-landmark-ml-local_custom_3-20261206-105213",
+      "version": "20261206-105213",
+      "modelFamily": "landmark_ml",
+      "engineType": "sklearn_landmark_classifier",
+      "displayName": "Signary Landmark ML (signary-landmark-ml-local_custom_3-20261206-105213)",
+      "architecture": "extra_trees",
+      "inputSize": 79,
+      "status": "failed_evaluation",
+      "usable": false,
+      "validated": false,
+      "trained": true,
+      "calibrated": false,
+      "createdAt": "2026-12-06T10:52:13.355842+00:00",
+      "artifactPath": "landmark_ml/signary-landmark-ml-local_custom_3-20261206-105213/model.pkl",
+      "rawClasses": [
+        "closed_fist",
+        "ok_sign"
+      ],
+      "sha256": {
+        "pickle": "4f3dd978867e1e578025c1cacbf0a4bdac90b0bb76e47b04a53e79e65a36a1cf"
+      },
+      "provenance": {
+        "origin": "Locally trained via Signary dataset pipeline",
+        "datasetVersion": "local_custom_3:11"
+      },
+      "metrics": {
+        "test_samples": 2,
+        "accuracy": 1.0,
+        "macro_precision": 0.5,
+        "macro_recall": 0.5,
+        "macro_f1": 0.5,
+        "ood_false_acceptance_rate": 0.4667,
+        "median_latency_ms": 75.535,
+        "confusion_matrix": {
+          "labels": [
+            "closed_fist",
+            "ok_sign"
+          ],
+          "matrix": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              2
+            ]
+          ]
+        },
+        "validation_leaderboard": [
+          {
+            "algorithm": "extra_trees",
+            "val_accuracy": 1.0,
+            "val_macro_f1": 1.0
+          },
+          {
+            "algorithm": "random_forest",
+            "val_accuracy": 1.0,
+            "val_macro_f1": 1.0
+          },
+          {
+            "algorithm": "rbf_svm",
+            "val_accuracy": 1.0,
+            "val_macro_f1": 1.0
+          }
+        ],
+        "split_strategy": "subject_group_shuffle_split"
+      },
+      "decisionPolicy": {
+        "selected_algorithm": "extra_trees",
+        "feature_dim": 79,
+        "min_test_f1_gate": 0.7,
+        "seed": 42
+      },
+      "notes": "Trained on local consent-gated participant-split dataset."
     }
   ]
 }

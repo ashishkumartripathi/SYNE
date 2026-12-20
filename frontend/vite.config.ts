@@ -29,7 +29,8 @@ export default defineConfig({
         // the vendor and react chunks.
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined
-          if (id.includes('three') || id.includes('@react-three')) return 'three'
+          if (id.includes('@react-three')) return 'r3f'
+          if (id.includes('three')) return 'three'
           if (id.includes('framer-motion')) return 'motion'
           return undefined
         },
@@ -39,6 +40,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    pool: 'forks',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
   },

@@ -9,6 +9,7 @@ import numpy as np
 from app.vocabulary import (
     CORE_LANDMARK_MAP,
     REFERENCE_VOCABULARY_19,
+    capability_registry,
     reference_vocabulary_summary,
 )
 from app.vision.hand_detector import HandDetector
@@ -109,3 +110,37 @@ def test_split_feature_records_prevents_participant_leakage_across_sessions():
     assert train_subjs.isdisjoint(val_subjs)
     assert train_subjs.isdisjoint(test_subjs)
     assert val_subjs.isdisjoint(test_subjs)
+
+
+def test_capability_registry_and_api_surfaces_five_honest_statuses(client):
+    reg = capability_registry()
+    assert reg["staticCoreCount"] == 12
+    assert reg["referenceTargetCount"] == 19
+    counts = reg["referenceCountsByStatus"]
+    assert sum(counts.values()) == 19
+    assert set(counts.keys()) == {
+        "verified_static",
+        "implemented_awaiting_evaluation",
+        "requires_motion_recognition",
+        "requires_body_anchoring",
+        "not_implemented",
+    }
+    by_id = {item["id"]: item for item in reg["referenceTargets"]}
+    assert by_id["i_love_you"]["capabilityStatus"] == "verified_static"
+    assert by_id["stop"]["capabilityStatus"] == "implemented_awaiting_evaluation"
+    assert by_id["thank_you"]["capabilityStatus"] == "requires_body_anchoring"
+    assert by_id["where"]["capabilityStatus"] == "requires_motion_recognition"
+    assert by_id["my_name_is"]["capabilityStatus"] == "not_implemented"
+
+    core_by_id = {item["id"]: item for item in reg["staticCoreEntries"]}
+    assert core_by_id["open_palm"]["semanticOverlapNote"] is not None
+
+    for query_engine in ("landmark_core", "landmark_temporal"):
+        resp = client.get(f"/api/v1/gestures?engine={query_engine}")
+        assert resp.status_code == 200
+        body = resp.json()
+        api_reg = body["capabilityRegistry"]
+        assert api_reg["staticCoreCount"] == 12
+        assert api_reg["referenceTargetCount"] == 19
+        api_by_id = {item["id"]: item for item in api_reg["referenceTargets"]}
+        assert api_by_id["thank_you"]["capabilityStatus"] == "requires_body_anchoring"

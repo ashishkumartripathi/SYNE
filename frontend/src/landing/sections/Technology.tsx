@@ -3,94 +3,81 @@ import { Section, SectionHead } from '../../components/Section'
 
 const LAYERS = [
   {
-    layer: 'Interface',
-    items: ['React 18', 'TypeScript 5', 'Vite 5', 'Tailwind CSS 3', 'three.js + React Three Fiber', 'Framer Motion'],
-    note: 'Three.js is used only for the hero landmark graph and is lazy-loaded, so the recognition app never pays for it.',
+    layer: 'Frontend & 3D',
+    items: ['React 18', 'Three.js + R3F', 'Framer Motion'],
+    note: 'Lazy WebGL stage with Michelle & Liam + crisp 2D fallback.',
   },
   {
-    layer: 'API',
-    items: ['FastAPI', 'Pydantic v2', 'Uvicorn', 'OpenAPI 3.1'],
-    note: 'Versioned routes, typed request bodies, bounded uploads and an OpenAPI document generated from the running app.',
+    layer: 'FastAPI Runtime',
+    items: ['FastAPI', 'Pydantic v2', 'Uvicorn'],
+    note: 'Same-origin API with typed contracts and SHA-256 verification.',
   },
   {
-    layer: 'Vision',
-    items: ['MediaPipe Hands', 'OpenCV', 'Pillow', 'NumPy'],
-    note: 'Detection and cropping run before classification, so an empty frame costs a detector call and nothing more.',
+    layer: 'Vision Pipeline',
+    items: ['MediaPipe Hands', 'OpenCV', 'NumPy'],
+    note: 'Extracts 21 landmarks; empty backgrounds exit early as "no hand".',
   },
   {
-    layer: 'Model',
-    items: ['Geometric Rules (landmark_core)', 'scikit-learn (landmark_ml)', 'TensorFlow / Keras / NumPy (diagnostic CNN)'],
-    note: 'landmark_core runs deterministic 21-landmark rules by default; the inherited asl_cnn is SHA-256 verified yet flagged unusable (3.85% eval) and blocked from promotion.',
+    layer: 'Engine Registry',
+    items: ['landmark_core', 'landmark_ml', 'asl_cnn'],
+    note: 'Deterministic rules active; diagnostic ML/CNN strictly separated.',
   },
-]
+] as const
 
 const FLOW = [
-  { label: 'Browser', detail: 'canvas → JPEG' },
-  { label: 'API', detail: 'validate · route' },
-  { label: 'Vision', detail: '21 landmarks · normalize' },
-  { label: 'Engine', detail: 'landmark_core · 12 rules' },
-  { label: 'Decision', detail: 'confidence · margin' },
-]
+  { n: '01', label: 'Browser', detail: 'camera / upload' },
+  { n: '02', label: 'API', detail: 'validate · route' },
+  { n: '03', label: 'Landmarks', detail: '21 pts · normalize' },
+  { n: '04', label: 'Classifier', detail: '12 rules / ML' },
+  { n: '05', label: 'Transcript', detail: '3x confirm · voice' },
+] as const
 
 export default function Technology() {
   return (
-    <Section id="technology">
+    <Section id="technology" tone="paper" className="overflow-hidden">
       <SectionHead
-        eyebrow="Technology"
-        index="05"
+        eyebrow="Architecture"
+        index="06"
         title={
           <>
-            A small stack,
-            <br />
-            <span className="italic">chosen</span> on purpose.
+            Local footprint,{' '}
+            <span className="italic text-brand-600">modular</span> stack.
           </>
         }
-        intro="Four layers, each with one job. Nothing is included because it is fashionable; every dependency either does work the product needs or it is not in the list."
+        intro="Built to run cleanly on local hardware with bounded inference workers."
       />
 
-      <Reveal delay={0.05} className="mt-12">
-        <div className="card overflow-hidden">
-          <div className="flex flex-wrap items-stretch">
-            {FLOW.map((node, i) => (
-              <div key={node.label} className="relative flex flex-1 flex-col justify-center gap-1 border-b border-line px-4 py-4 md:border-b-0 md:border-r last:border-r-0 sm:min-w-[150px]">
-                <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-faint">
-                  0{i + 1}
-                </span>
-                <span className="text-[0.92rem] font-medium text-ink">{node.label}</span>
-                <span className="font-mono text-[10px] text-ink-muted">{node.detail}</span>
-                {i < FLOW.length - 1 && (
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 12 12"
-                    fill="none"
-                    aria-hidden="true"
-                    className="absolute -right-[6px] top-1/2 hidden -translate-y-1/2 text-line-strong md:block"
-                  >
-                    <path d="M2 6h8M7 3l3 3-3 3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                )}
-              </div>
-            ))}
-          </div>
+      <Reveal delay={0.04} className="mt-12">
+        <div className="grid border-y border-line md:grid-cols-5 md:divide-x md:divide-line">
+          {FLOW.map((node) => (
+            <div key={node.label} className="flex flex-col justify-between gap-2 px-4 py-5">
+              <span className="font-mono text-[10px] font-medium tracking-[0.16em] text-signal">
+                {node.n}
+              </span>
+              <span className="font-display text-2xl text-ink">{node.label}</span>
+              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink-muted">
+                {node.detail}
+              </span>
+            </div>
+          ))}
         </div>
       </Reveal>
 
-      <div className="mt-12 grid gap-x-10 gap-y-8 sm:grid-cols-2">
+      <div className="mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
         {LAYERS.map((layer, i) => (
-          <Reveal key={layer.layer} delay={(i % 2) * 0.05} className="border-t border-line pt-5">
-            <h3 className="text-[1.05rem] text-ink">{layer.layer}</h3>
+          <Reveal key={layer.layer} delay={i * 0.04} className="border-t border-line pt-5">
+            <h3 className="text-[1.15rem] text-ink">{layer.layer}</h3>
             <ul className="mt-3 flex flex-wrap gap-1.5">
               {layer.items.map((item) => (
                 <li
                   key={item}
-                  className="rounded-md border border-line bg-paper-card px-2 py-1 font-mono text-[10.5px] text-ink-soft"
+                  className="rounded border border-line bg-surface px-2 py-0.5 font-mono text-[10px] text-ink-soft"
                 >
                   {item}
                 </li>
               ))}
             </ul>
-            <p className="mt-3 max-w-[46ch] text-[0.86rem] leading-relaxed text-ink-muted text-pretty">{layer.note}</p>
+            <p className="mt-3 text-[0.84rem] leading-relaxed text-ink-muted">{layer.note}</p>
           </Reveal>
         ))}
       </div>

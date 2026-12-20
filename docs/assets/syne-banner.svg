@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="SYNE — Offline-First Sign Language Communication Platform">
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#E2DCD1" stroke-width="0.7" opacity="0.65"/>
+    </pattern>
+    <linearGradient id="forestFade" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1F4B43" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#1F4B43" stop-opacity="0.02"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Warm Paper Canvas -->
+  <rect width="1200" height="340" rx="18" fill="#F6F4EF" stroke="#E2DCD1" stroke-width="1.5"/>
+  <rect x="1" y="1" width="1198" height="338" rx="17" fill="url(#grid)"/>
+
+  <!-- Top Editorial Accent Bar -->
+  <rect x="48" y="36" width="52" height="4" rx="2" fill="#D9542B"/>
+  <text x="114" y="42" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" letter-spacing="2.2" fill="#1F4B43">OFFLINE-FIRST SIGN LANGUAGE COMMUNICATION</text>
+
+  <!-- Main Wordmark & Tagline -->
+  <text x="48" y="138" font-family="'Instrument Serif', Georgia, 'Times New Roman', serif" font-size="86" font-weight="400" letter-spacing="-1.5" fill="#121417">SYNE</text>
+  <text x="48" y="182" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="21" font-weight="500" fill="#33383F">Real-time 21-point hand landmark recognition, human-confirmed</text>
+  <text x="48" y="210" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="21" font-weight="500" fill="#33383F">speech output, and privacy-first local intelligence.</text>
+
+  <!-- Capability Pills -->
+  <g transform="translate(48, 246)">
+    <rect width="178" height="36" rx="18" fill="#1F4B43"/>
+    <text x="89" y="22.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" fill="#F6F4EF">21-POINT LANDMARKS</text>
+
+    <rect x="192" width="168" height="36" rx="18" fill="#FFFFFF" stroke="#E2DCD1" stroke-width="1.2"/>
+    <text x="276" y="22.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" fill="#121417">ZERO CLOUD INFERENCE</text>
+
+    <rect x="374" width="178" height="36" rx="18" fill="#FFFFFF" stroke="#E2DCD1" stroke-width="1.2"/>
+    <text x="463" y="22.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" fill="#121417">WINDOWS · WEB · ANDROID</text>
+
+    <rect x="566" width="164" height="36" rx="18" fill="#FFFFFF" stroke="#D9542B" stroke-width="1.2"/>
+    <text x="648" y="22.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" fill="#D9542B">HUMAN-CONFIRMED TTS</text>
+  </g>
+
+  <!-- Subtle 21-Point Hand Landmark Technical Card (Right) -->
+  <g transform="translate(840, 34)">
+    <rect width="312" height="272" rx="16" fill="#FFFFFF" stroke="#E2DCD1" stroke-width="1.5"/>
+    <rect x="12" y="12" width="288" height="248" rx="12" fill="url(#forestFade)"/>
+
+    <!-- Card Header -->
+    <circle cx="30" cy="30" r="4" fill="#D9542B"/>
+    <text x="42" y="34" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="600" letter-spacing="1.2" fill="#1F4B43">MEDIAPIPE · 21 LANDMARKS</text>
+
+    <!-- Stylized 21-Point Hand Skeleton -->
+    <g stroke="#1F4B43" stroke-width="2" stroke-linecap="round" fill="none" opacity="0.88">
+      <!-- Wrist to Palm -->
+      <line x1="156" y1="226" x2="112" y2="196"/>
+      <line x1="112" y1="196" x2="92" y2="168"/>
+      <line x1="92" y1="168" x2="74" y2="146"/>
+      <line x1="74" y1="146" x2="62" y2="124"/>
+
+      <line x1="156" y1="226" x2="126" y2="146"/>
+      <line x1="126" y1="146" x2="118" y2="112"/>
+      <line x1="118" y1="112" x2="114" y2="86"/>
+      <line x1="114" y1="86" x2="112" y2="66"/>
+
+      <line x1="156" y1="226" x2="154" y2="138"/>
+      <line x1="154" y1="138" x2="154" y2="98"/>
+      <line x1="154" y1="98" x2="154" y2="70"/>
+      <line x1="154" y1="70" x2="154" y2="50"/>
+
+      <line x1="156" y1="226" x2="182" y2="144"/>
+      <line x1="182" y1="144" x2="188" y2="108"/>
+      <line x1="188" y1="108" x2="192" y2="82"/>
+      <line x1="192" y1="82" x2="196" y2="62"/>
+
+      <line x1="156" y1="226" x2="206" y2="158"/>
+      <line x1="206" y1="158" x2="218" y2="130"/>
+      <line x1="218" y1="130" x2="226" y2="108"/>
+      <line x1="226" y1="108" x2="232" y2="90"/>
+
+      <!-- Knuckle Bridge -->
+      <line x1="126" y1="146" x2="154" y2="138" stroke-dasharray="3 3" opacity="0.5"/>
+      <line x1="154" y1="138" x2="182" y2="144" stroke-dasharray="3 3" opacity="0.5"/>
+      <line x1="182" y1="144" x2="206" y2="158" stroke-dasharray="3 3" opacity="0.5"/>
+    </g>
+
+    <!-- Joint Nodes -->
+    <g fill="#FFFFFF" stroke="#1F4B43" stroke-width="1.8">
+      <circle cx="156" cy="226" r="4.5" fill="#1F4B43"/>
+      <circle cx="112" cy="196" r="3"/><circle cx="92" cy="168" r="3"/><circle cx="74" cy="146" r="3"/>
+      <circle cx="126" cy="146" r="3"/><circle cx="118" cy="112" r="3"/><circle cx="114" cy="86" r="3"/>
+      <circle cx="154" cy="138" r="3"/><circle cx="154" cy="98" r="3"/><circle cx="154" cy="70" r="3"/>
+      <circle cx="182" cy="144" r="3"/><circle cx="188" cy="108" r="3"/><circle cx="192" cy="82" r="3"/>
+      <circle cx="206" cy="158" r="3"/><circle cx="218" cy="130" r="3"/><circle cx="226" cy="108" r="3"/>
+    </g>
+
+    <!-- Fingertips Highlighted in Signal Orange -->
+    <g fill="#D9542B" stroke="#FFFFFF" stroke-width="1.5">
+      <circle cx="62" cy="124" r="4.5"/>
+      <circle cx="112" cy="66" r="4.5"/>
+      <circle cx="154" cy="50" r="4.5"/>
+      <circle cx="196" cy="62" r="4.5"/>
+      <circle cx="232" cy="90" r="4.5"/>
+    </g>
+
+    <!-- Bottom Telemetry Readout -->
+    <text x="24" y="250" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#6B7076">PALM-NORM 79D · HOLISTIC 48D · RAM-ONLY</text>
+  </g>
+</svg>

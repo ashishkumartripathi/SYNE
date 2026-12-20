@@ -2,7 +2,12 @@
 
 export type RecognitionStatus = 'recognized' | 'uncertain' | 'unknown' | 'rest' | 'no_hand'
 
-export type RecognitionEngineName = 'landmark_core' | 'landmark_ml' | 'asl_cnn'
+export type RecognitionEngineName =
+  | 'landmark_core'
+  | 'landmark_mvp4'
+  | 'landmark_ml'
+  | 'landmark_temporal'
+  | 'asl_cnn'
 
 export type GestureKind = 'letter' | 'word' | 'control' | 'rest'
 
@@ -26,6 +31,17 @@ export interface HandBox {
   h: number
 }
 
+export interface DetectedHandPublic {
+  handedness: string | null
+  score: number
+  bbox: HandBox | null
+  tooSmall: boolean
+  /** 21 normalised (x, y) pairs in source-frame coordinates. */
+  landmarks?: number[][]
+  /** Optional 21 normalised (x, y, z) triplets kept in client memory for authorised sample capture. */
+  landmarks3d?: number[][]
+}
+
 export interface HandInfo {
   detected: boolean
   count: number
@@ -35,10 +51,13 @@ export interface HandInfo {
   tooSmall: boolean
   /** 21 normalised (x, y) pairs in source-frame coordinates. */
   landmarks?: number[][]
+  /** Up to 2 detected hands with handedness, score, and landmarks. */
+  hands?: DetectedHandPublic[]
 }
 
 export interface Prediction {
   status: RecognitionStatus
+  predictionCategory?: string
   gesture: GestureRef | null
   confidence: number
   margin: number
@@ -47,7 +66,25 @@ export interface Prediction {
   hand: HandInfo
   frame: { width: number; height: number }
   timing: { detect: number; classify: number; total: number }
-  source: 'image' | 'frame'
+  source: 'image' | 'frame' | 'sequence'
+  windowStats?: {
+    frameCount: number
+    validHandFrames: number
+    twoHandFrames: number
+    validHandFraction: number
+    twoHandFraction: number
+    durationMs: number
+    motionMagnitude: number
+    primarySpeedRms: number
+    boundaries?: {
+      onsetFrameIndex: number | null
+      peakFrameIndex: number | null
+      offsetFrameIndex: number | null
+      activeFrameCount: number
+      activeDurationMs: number
+      hasMotionSpan: boolean
+    }
+  }
   model: {
     id: string
     version: string
@@ -66,10 +103,14 @@ export interface GestureEntry {
   id: string
   label: string
   display: string
+  spokenPhrase?: string
   kind: GestureKind
   meaning: string
   handConfiguration: string
   limitations: string
+  temporalRequired?: boolean
+  requiresTwoHands?: boolean
+  referenceImageUrl?: string
   modelSupport: {
     supported: boolean
     rawClasses: string[]
@@ -97,6 +138,8 @@ export interface VocabularyResponse {
   motionLetters?: string[]
   gestures: GestureEntry[]
   coreGestures?: GestureEntry[]
+  referenceVocabulary19?: Record<string, unknown>
+  capabilityRegistry?: Record<string, unknown>
 }
 
 export interface ModelInfoResponse {

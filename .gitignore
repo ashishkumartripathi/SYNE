@@ -23,6 +23,28 @@ node_modules/
 # --- Build output ---
 backend/frontend_dist/
 frontend/dist/
+frontend/src-tauri/target/
+android/app/build/
+android/build/
+android/.gradle/
+frontend/android/app/build/
+
+# --- Internal-only governance & mission reports (never publish to public GitHub) ---
+docs/product/
+docs/mission05/
+docs/mission06/
+docs/mission07/
+docs/mission08/
+docs/mission09/
+docs/mission09-13/
+docs/mission10/
+docs/mission11/
+docs/mission12/
+docs/mission13/
+docs/mission14-preparation/
+docs/mission15/
+docs/mission16/
+docs/mission17/
 
 # --- Data, caches, evaluation scratch ---
 backend/data/

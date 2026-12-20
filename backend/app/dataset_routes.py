@@ -4,22 +4,28 @@ from __future__ import annotations
 
 import hmac
 import logging
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from .dataset.consent import ConsentError, ConsentLedger
+from .dataset.acquisition import evaluate_dataset_licensing_gate, list_candidate_datasets
+from .dataset.consent import ConsentError, ConsentLedger, consent_policy_disclosure
 from .dataset.evaluation_prep import build_evaluation_readiness_manifest
+from .dataset.provenance import ProvenanceStore
 from .dataset.splitting import InsufficientParticipantsError, split_participant_dataset
 from .dataset.store import DatasetError, validate_safe_identifier
 from .dataset.temporal_store import HumanTemporalDatasetStore
 from .dataset.versioning import DatasetVersionManager
+from .dataset.video_ingestion import IngestionConfig, VideoIngestionError, VideoIngestionPipeline
 from .errors import ApiError, ConflictError, Forbidden, InvalidRequest
 from .model_registry import RegistryError
 from .privacy_audit import SecurityAuditLog
 from .vision.imageops import decode_base64_image, decode_rgb
+from training.evaluate_human_temporal import assess_training_readiness
 from training.train_landmark import train_landmark_model
+from training.train_temporal import train_temporal_model
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -189,6 +195,8 @@ class ConsentGrantRequest(BaseModel):
     dataset_id: str = Field(default="*", min_length=1, max_length=64)
     consent_granted: bool = True
     allow_reconsent: bool = False
+    consent_clauses: dict[str, bool] | None = None
+    require_all_clauses: bool = False
 
 
 class SessionCreateRequest(BaseModel):
@@ -228,6 +236,13 @@ class TemporalSampleCreateRequest(BaseModel):
     two_hands_required: bool | None = None
     allow_duplicate_sequence: bool = False
     recording_metadata: dict[str, Any] | None = None
+    sequence_type: str = Field(default="isolated", max_length=32)
+    segments: list[dict[str, Any]] | None = None
+    pause_spans_ms: list[dict[str, Any]] | None = None
+    transition_spans: list[dict[str, Any]] | None = None
+    is_repetition: bool = False
+    two_hand_interaction: str | None = Field(default=None, max_length=32)
+    posture_spatial_tags: list[str] | None = None
     frames: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -249,7 +264,13 @@ class SampleAnnotateRequest(BaseModel):
     start_frame: int | None = None
     end_frame: int | None = None
     rejection_reason: str | None = Field(default=None, max_length=256)
-    annotation_protocol_version: str = Field(default="1.0.0", max_length=32)
+    annotation_protocol_version: str = Field(default="1.1.0", max_length=32)
+    resolve_disagreement: bool = False
+    disagreement_note: str | None = Field(default=None, max_length=160)
+    gloss_sequence: list[str] | None = None
+    english_translation: str | None = Field(default=None, max_length=512)
+    linguistic_notes: str | None = Field(default=None, max_length=512)
+    qualified_reviewer_tier: str | None = Field(default=None, max_length=32)
 
 
 class ParticipantSplitRequest(BaseModel):
@@ -324,27 +345,6 @@ def list_datasets(request: Request) -> dict[str, Any]:
     return {"datasets": datasets}
 
 
-@router.get(
-    "/dataset/{dataset_id}",
-    tags=["dataset"],
-    dependencies=[Depends(require_operator_access)],
-    summary="Get dataset summary (operator-gated)",
-)
-def get_dataset(dataset_id: str, request: Request) -> dict[str, Any]:
-    store = request.app.state.service.dataset_store
-    try:
-        summary = store.get_dataset_summary(dataset_id)
-    except DatasetError as exc:
-        raise ApiError(exc.status_code, exc.code, exc.message) from exc
-    _get_audit(request).record(
-        event_type="dataset_accessed",
-        outcome="summary_read",
-        client_host=request.client.host if request.client else None,
-        details={"dataset_id": dataset_id, "total_samples": summary.get("total_samples", 0)},
-    )
-    return summary
-
-
 @router.post(
     "/dataset/samples",
     status_code=201,
@@ -417,6 +417,16 @@ def add_dataset_sample(payload: SampleCaptureRequest, request: Request) -> dict[
 
 
 @router.get(
+    "/dataset/consent/policy",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="Inspect structured consent, privacy, and retention disclosure",
+)
+def get_consent_policy(request: Request) -> dict[str, Any]:
+    return consent_policy_disclosure(request.app.state.settings.dataset_retention_days)
+
+
+@router.get(
     "/dataset/consent/{subject_id}",
     tags=["dataset"],
     dependencies=[Depends(require_operator_access)],
@@ -469,6 +479,10 @@ def withdraw_consent(payload: ConsentWithdrawRequest, request: Request) -> dict[
             if payload.delete_participant_profile
             else False
         )
+        provenance_withdrawal = ProvenanceStore(request.app.state.settings.data_dir).withdraw_participant(
+            safe_subject,
+            reason=payload.reason,
+        )
     except (DatasetError, ConsentError) as exc:
         raise ApiError(exc.status_code, exc.code, exc.message) from exc
 
@@ -490,6 +504,7 @@ def withdraw_consent(payload: ConsentWithdrawRequest, request: Request) -> dict[
         "deletion": deletion,
         "temporal_deletion": temporal_deletion,
         "profile_deleted": profile_deleted,
+        "provenance_withdrawal": provenance_withdrawal,
     }
 
 
@@ -694,6 +709,21 @@ def rollback_model(payload: RollbackRequest, request: Request) -> dict[str, Any]
 # ---------------------------------------------------------------------------
 # Mission 07 — Human Dataset Infrastructure (Operator-Gated)
 # ---------------------------------------------------------------------------
+@router.get(
+    "/dataset/participants",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="List enrolled pseudonymous participants and consent state (zero PII)",
+)
+def list_participants(request: Request, dataset_id: str | None = Query(default=None)) -> dict[str, Any]:
+    t_store = _get_temporal_store(request)
+    try:
+        safe_ds = validate_safe_identifier(dataset_id, "dataset_id") if dataset_id else None
+    except DatasetError as exc:
+        raise ApiError(exc.status_code, exc.code, exc.message) from exc
+    return {"participants": t_store.consent.list_participants_with_consent(dataset_id=safe_ds)}
+
+
 @router.post(
     "/dataset/participants",
     status_code=201,
@@ -759,6 +789,8 @@ def grant_purpose_consent(payload: ConsentGrantRequest, request: Request) -> dic
             consent_granted=payload.consent_granted,
             allow_reconsent=payload.allow_reconsent,
             require_enrolled=True,
+            consent_clauses=payload.consent_clauses,
+            require_all_clauses=payload.require_all_clauses,
         )
     except ConsentError as exc:
         raise ApiError(exc.status_code, exc.code, exc.message) from exc
@@ -847,6 +879,24 @@ def complete_recording_session(session_id: str, payload: SessionCompleteRequest,
 
 
 @router.get(
+    "/dataset/sessions",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="List recording sessions for a dataset",
+)
+def list_recording_sessions(
+    request: Request,
+    dataset_id: str = Query(min_length=1, max_length=64),
+) -> dict[str, Any]:
+    t_store = _get_temporal_store(request)
+    try:
+        sessions = t_store.list_sessions(dataset_id)
+    except DatasetError as exc:
+        raise ApiError(exc.status_code, exc.code, exc.message) from exc
+    return {"dataset_id": dataset_id, "sessions": sessions}
+
+
+@router.get(
     "/dataset/sessions/{session_id}",
     tags=["dataset"],
     dependencies=[Depends(require_operator_access)],
@@ -892,6 +942,13 @@ def add_temporal_sample(payload: TemporalSampleCreateRequest, request: Request) 
             two_hands_required=payload.two_hands_required,
             allow_duplicate_sequence=payload.allow_duplicate_sequence,
             recording_metadata=payload.recording_metadata,
+            sequence_type=payload.sequence_type,
+            segments=payload.segments,
+            pause_spans_ms=payload.pause_spans_ms,
+            transition_spans=payload.transition_spans,
+            is_repetition=payload.is_repetition,
+            two_hand_interaction=payload.two_hand_interaction,
+            posture_spatial_tags=payload.posture_spatial_tags,
         )
     except DatasetError as exc:
         _get_audit(request).record(
@@ -915,6 +972,134 @@ def add_temporal_sample(payload: TemporalSampleCreateRequest, request: Request) 
         },
     )
     return {"sample": record}
+
+
+class TemporalDetectFrameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    image_base64: str = Field(min_length=32)
+    timestamp_ms: float | None = None
+    session_id: str | None = None
+    include_holistic: bool = True
+
+
+def _get_holistic_extractor(request: Request):
+    from .vision.holistic_detector import HolisticLandmarkExtractor
+
+    ext = getattr(request.app.state, "_holistic_extractor", None)
+    if ext is None:
+        ext = HolisticLandmarkExtractor(request.app.state.settings.model_dir)
+        request.app.state._holistic_extractor = ext
+    return ext
+
+
+@router.post(
+    "/dataset/temporal/detect-frame",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="Extract multi-hand 3D landmarks plus upper-body pose and facial NMS for Dataset Studio",
+)
+def detect_temporal_frame(payload: TemporalDetectFrameRequest, request: Request) -> dict[str, Any]:
+    import time
+
+    settings = request.app.state.settings
+    service = request.app.state.service
+    raw_bytes = decode_base64_image(payload.image_base64, max_chars=settings.max_base64_chars)
+    rgb, _mime = decode_rgb(
+        raw_bytes,
+        max_pixels=settings.max_image_pixels,
+        allowed_mime=settings.allowed_mime_types,
+    )
+    h, w = rgb.shape[:2]
+    pool = service._require_pool()
+    engine = pool.acquire()
+    if engine is None:
+        from .errors import InferenceBusy
+
+        raise InferenceBusy()
+    t_h0 = time.perf_counter()
+    try:
+        obs = engine.detector.detect(rgb)
+    finally:
+        pool.release(engine)
+    hands_ms = (time.perf_counter() - t_h0) * 1000.0
+
+    pose_payload = None
+    nms_payload = None
+    pose_ms = 0.0
+    face_ms = 0.0
+    if payload.include_holistic:
+        extractor = _get_holistic_extractor(request)
+        hol_res = extractor.detect_rgb(
+            rgb,
+            timestamp_ms=payload.timestamp_ms,
+            session_key=payload.session_id or "default",
+        )
+        pose_payload = hol_res.pose
+        nms_payload = hol_res.non_manual
+        pose_ms = hol_res.pose_latency_ms
+        face_ms = hol_res.face_latency_ms
+
+    return {
+        "frame_width": w,
+        "frame_height": h,
+        "detected": obs.present,
+        "hand_count": obs.hand_count,
+        "hands": [
+            {
+                "handedness": hand.handedness or "Right",
+                "score": round(float(hand.score), 4),
+                "landmarks": [[round(float(c), 6) for c in pt] for pt in hand.landmarks.tolist()],
+            }
+            for hand in obs.hands
+        ],
+        "pose": pose_payload,
+        "non_manual": nms_payload,
+        "modality_audit": {
+            "handsObserved": obs.present,
+            "poseObserved": pose_payload is not None,
+            "faceObserved": nms_payload is not None,
+            "handsLatencyMs": round(hands_ms, 2),
+            "poseLatencyMs": pose_ms,
+            "faceLatencyMs": face_ms,
+            "combinedLatencyMs": round(hands_ms + pose_ms + face_ms, 2),
+        },
+    }
+
+
+@router.get(
+    "/dataset/temporal/{dataset_id}/samples",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="List temporal sequence metadata and annotation state for a dataset",
+)
+def list_temporal_samples(
+    dataset_id: str,
+    request: Request,
+    annotation_status: str | None = Query(default=None),
+    sign_id: str | None = Query(default=None),
+) -> dict[str, Any]:
+    t_store = _get_temporal_store(request)
+    try:
+        rows = t_store.list_samples(dataset_id, annotation_status=annotation_status, sign_id=sign_id)
+    except DatasetError as exc:
+        raise ApiError(exc.status_code, exc.code, exc.message) from exc
+    return {"dataset_id": dataset_id, "samples": rows}
+
+
+@router.get(
+    "/dataset/temporal/{dataset_id}/versions",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="List immutable dataset versions created for a temporal dataset",
+)
+def list_temporal_dataset_versions(dataset_id: str, request: Request) -> dict[str, Any]:
+    vm = _get_version_manager(request)
+    try:
+        versions = vm.list_versions(dataset_id)
+    except DatasetError as exc:
+        raise ApiError(exc.status_code, exc.code, exc.message) from exc
+    return {"dataset_id": dataset_id, "versions": versions}
 
 
 @router.get(
@@ -991,6 +1176,12 @@ def annotate_temporal_sample(
             end_frame=payload.end_frame,
             rejection_reason=payload.rejection_reason,
             annotation_protocol_version=payload.annotation_protocol_version,
+            resolve_disagreement=payload.resolve_disagreement,
+            disagreement_note=payload.disagreement_note,
+            gloss_sequence=payload.gloss_sequence,
+            english_translation=payload.english_translation,
+            linguistic_notes=payload.linguistic_notes,
+            qualified_reviewer_tier=payload.qualified_reviewer_tier,
         )
     except DatasetError as exc:
         raise ApiError(exc.status_code, exc.code, exc.message) from exc
@@ -1006,6 +1197,36 @@ def annotate_temporal_sample(
         },
     )
     return {"sample": updated}
+
+
+@router.get(
+    "/dataset/acquisition-catalog",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="Inspect audited public ASL and ISL datasets with license and provenance gates",
+)
+def get_acquisition_catalog(
+    sign_language: str | None = Query(default=None),
+    purpose: str = Query(default="product_training"),
+) -> dict[str, Any]:
+    candidates = list_candidate_datasets(sign_language=sign_language)
+    gates = [evaluate_dataset_licensing_gate(c["dataset_key"], purpose=purpose) for c in candidates]
+    return {"signLanguage": sign_language, "purpose": purpose, "datasets": candidates, "licensingGates": gates}
+
+
+@router.get(
+    "/dataset/temporal/{dataset_id}/qc",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="Inspect temporal dataset quality-control, imbalance, modality & disagreement audit",
+)
+def get_temporal_qc_report(dataset_id: str, request: Request) -> dict[str, Any]:
+    t_store = _get_temporal_store(request)
+    try:
+        report = t_store.compute_qc_report(dataset_id)
+    except DatasetError as exc:
+        raise ApiError(exc.status_code, exc.code, exc.message) from exc
+    return {"qc": report}
 
 
 @router.post(
@@ -1111,6 +1332,68 @@ def get_temporal_dataset_version(dataset_id: str, version_id: str, request: Requ
         raise ApiError(exc.status_code, exc.code, exc.message) from exc
 
 
+class TemporalTrainRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min_test_macro_f1: float = Field(default=0.75, ge=0.3, le=0.99)
+    min_class_f1: float = Field(default=0.70, ge=0.2, le=0.99)
+    auto_promote: bool = Field(default=False)
+    seed: int = Field(default=42, ge=0, le=1000000)
+
+
+@router.post(
+    "/dataset/temporal/{dataset_id}/train",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="Train & evaluate a participant-disjoint temporal sequence classifier",
+)
+def train_temporal_dataset(
+    dataset_id: str,
+    payload: TemporalTrainRequest,
+    request: Request,
+) -> dict[str, Any]:
+    service = getattr(request.app.state, "service", None)
+    registry = getattr(service, "_registry", None) if service else None
+    if registry is None:
+        raise ApiError(503, "registry_unavailable", "Model registry is not initialized.")
+
+    t_store = _get_temporal_store(request)
+    try:
+        res = train_temporal_model(
+            settings=request.app.state.settings,
+            temporal_store=t_store,
+            registry=registry,
+            dataset_id=dataset_id,
+            min_test_macro_f1=payload.min_test_macro_f1,
+            min_class_f1=payload.min_class_f1,
+            auto_promote=payload.auto_promote,
+            seed=payload.seed,
+        )
+    except (DatasetError, RegistryError, ValueError) as exc:
+        if isinstance(exc, DatasetError):
+            raise ApiError(exc.status_code, exc.code, exc.message) from exc
+        raise InvalidRequest(str(exc)) from exc
+
+    if res.get("auto_promoted") and hasattr(service, "refresh_registry"):
+        service.refresh_registry()
+    elif hasattr(service, "_trained_temporal_recognizer"):
+        service._trained_temporal_recognizer = None
+        service._active_temporal_id = None
+
+    _get_audit(request).record(
+        event_type="temporal_model_trained",
+        outcome="validated" if res["validated"] else "failed_validation",
+        client_host=request.client.host if request.client else None,
+        details={
+            "dataset_id": dataset_id,
+            "model_id": res["model"]["id"],
+            "macro_f1": res["metrics"].get("macro_f1"),
+            "auto_promoted": res["auto_promoted"],
+        },
+    )
+    return res
+
+
 @router.get(
     "/dataset/temporal/{dataset_id}/evaluation-ready",
     tags=["dataset"],
@@ -1133,3 +1416,214 @@ def get_evaluation_readiness(
         )
     except DatasetError as exc:
         raise ApiError(exc.status_code, exc.code, exc.message) from exc
+
+
+class SourceRegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: str = Field(min_length=3, max_length=64)
+    dataset_name: str = Field(min_length=2, max_length=128)
+    source_type: str = Field(min_length=3, max_length=64)
+    source_url: str = Field(min_length=1, max_length=256)
+    sign_language: str = Field(min_length=2, max_length=8)
+    dataset_scope: str = Field(default="isolated", max_length=16)
+    license_type: str = Field(min_length=2, max_length=128)
+    licence_classification: str = Field(min_length=4, max_length=64)
+    commercial_permission: bool
+    model_weight_rights: str = Field(min_length=4, max_length=64)
+    derivative_rights: str = Field(min_length=4, max_length=128)
+    attribution_required: bool = False
+    attribution_text: str | None = Field(default=None, max_length=512)
+    consent_reference: str | None = Field(default=None, max_length=128)
+    acquisition_date: str | None = Field(default=None, max_length=32)
+    processing_pipeline_version: str = Field(default="mission07.v1", max_length=64)
+    notes: str = Field(default="", max_length=512)
+
+
+class ProvenanceEvaluateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: str = Field(min_length=3, max_length=64)
+    signer_id: str | None = Field(default=None, max_length=64)
+    purpose: str = Field(default="commercial_training", max_length=64)
+    attribution_acknowledged: bool = False
+
+
+class SourceWithdrawRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(default="rights_withdrawn", min_length=2, max_length=128)
+
+
+class VideoIngestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    video_path: str = Field(min_length=4, max_length=512)
+    dataset_id: str = Field(min_length=1, max_length=64)
+    source_id: str = Field(min_length=3, max_length=64)
+    signer_id: str = Field(min_length=1, max_length=64)
+    session_id: str = Field(min_length=1, max_length=64)
+    sign_id: str = Field(min_length=1, max_length=64)
+    sign_language: str = Field(min_length=2, max_length=8)
+    vocabulary_id: str = Field(default="signary_19_ref", max_length=64)
+    auto_proposed_label: str | None = Field(default=None, max_length=64)
+    machine_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    attribution_acknowledged: bool = False
+    batch_size: int = Field(default=16, ge=1, le=64)
+    target_fps: float | None = Field(default=None, gt=0.5, le=120.0)
+    max_frames: int = Field(default=300, ge=8, le=1200)
+    min_frames: int = Field(default=8, ge=4, le=120)
+    prefer_gpu: bool = True
+    delete_raw_video_after_extraction: bool = False
+    resume: bool = True
+
+
+@router.post(
+    "/dataset/sources/register",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="Register a dataset source with explicit commercial licence and provenance metadata",
+)
+def register_provenance_source(payload: SourceRegisterRequest, request: Request) -> dict[str, Any]:
+    store = ProvenanceStore(request.app.state.settings.data_dir)
+    try:
+        reg = store.register_source(**payload.model_dump())
+    except ValueError as exc:
+        raise InvalidRequest(str(exc)) from exc
+    return reg.to_dict()
+
+
+@router.get(
+    "/dataset/sources",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="List registered dataset sources and provenance status",
+)
+def list_provenance_sources(request: Request) -> dict[str, Any]:
+    store = ProvenanceStore(request.app.state.settings.data_dir)
+    items = [src.to_dict() for src in store.list_sources().values()]
+    return {"sources": items, "count": len(items)}
+
+
+@router.post(
+    "/dataset/sources/{source_id}/withdraw",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="Withdraw or revoke commercial rights for a registered source",
+)
+def withdraw_provenance_source(
+    source_id: str,
+    payload: SourceWithdrawRequest,
+    request: Request,
+) -> dict[str, Any]:
+    store = ProvenanceStore(request.app.state.settings.data_dir)
+    try:
+        updated = store.withdraw_source(source_id, reason=payload.reason)
+    except KeyError as exc:
+        raise ApiError(404, "source_not_found", str(exc)) from exc
+    return updated.to_dict()
+
+
+@router.post(
+    "/dataset/provenance/evaluate",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="Evaluate all 6 commercial provenance admission gates fail-closed",
+)
+def evaluate_provenance_admission(payload: ProvenanceEvaluateRequest, request: Request) -> dict[str, Any]:
+    store = ProvenanceStore(request.app.state.settings.data_dir)
+    return store.evaluate_admission(
+        payload.source_id,
+        signer_id=payload.signer_id,
+        purpose=payload.purpose,
+        attribution_acknowledged=payload.attribution_acknowledged,
+    )
+
+
+@router.post(
+    "/dataset/temporal/ingest-video",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="Stream a cleared local video through holistic extraction into SYNE temporal storage",
+)
+def ingest_temporal_video(payload: VideoIngestRequest, request: Request) -> dict[str, Any]:
+    t_store = _get_temporal_store(request)
+    p_store = ProvenanceStore(request.app.state.settings.data_dir)
+    pipeline = VideoIngestionPipeline(temporal_store=t_store, provenance_store=p_store)
+    cfg = IngestionConfig(
+        batch_size=payload.batch_size,
+        target_fps=payload.target_fps,
+        max_frames=payload.max_frames,
+        min_frames=payload.min_frames,
+        prefer_gpu=payload.prefer_gpu,
+        delete_raw_video_after_extraction=payload.delete_raw_video_after_extraction,
+        resume=payload.resume,
+    )
+    try:
+        res = pipeline.ingest_video_file(
+            video_path=Path(payload.video_path),
+            dataset_id=payload.dataset_id,
+            source_id=payload.source_id,
+            signer_id=payload.signer_id,
+            session_id=payload.session_id,
+            sign_id=payload.sign_id,
+            sign_language=payload.sign_language,
+            vocabulary_id=payload.vocabulary_id,
+            auto_proposed_label=payload.auto_proposed_label,
+            machine_confidence=payload.machine_confidence,
+            attribution_acknowledged=payload.attribution_acknowledged,
+            config=cfg,
+        )
+    except VideoIngestionError as exc:
+        raise ApiError(exc.status_code, exc.code, exc.message) from exc
+    except DatasetError as exc:
+        raise ApiError(exc.status_code, exc.code, exc.message) from exc
+    except PermissionError as exc:
+        raise Forbidden(code="provenance_denied", message=str(exc)) from exc
+    return res.to_dict()
+
+
+@router.get(
+    "/dataset/temporal/{dataset_id}/training-readiness",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="Assess all 11 Mission 07 commercial training readiness gates for ASL or ISL",
+)
+def get_temporal_training_readiness(
+    dataset_id: str,
+    request: Request,
+    sign_language: str = Query(default="ASL"),
+) -> dict[str, Any]:
+    try:
+        return assess_training_readiness(
+            settings=request.app.state.settings,
+            dataset_id=dataset_id,
+            sign_language=sign_language,
+        )
+    except (DatasetError, ValueError) as exc:
+        if isinstance(exc, DatasetError):
+            raise ApiError(exc.status_code, exc.code, exc.message) from exc
+        raise InvalidRequest(str(exc)) from exc
+
+
+# Registered after static /dataset/participants and /dataset/sessions routes
+# so FastAPI does not shadow those endpoints with {dataset_id}.
+@router.get(
+    "/dataset/{dataset_id}",
+    tags=["dataset"],
+    dependencies=[Depends(require_operator_access)],
+    summary="Get dataset summary (operator-gated)",
+)
+def get_dataset(dataset_id: str, request: Request) -> dict[str, Any]:
+    store = request.app.state.service.dataset_store
+    try:
+        summary = store.get_dataset_summary(dataset_id)
+    except DatasetError as exc:
+        raise ApiError(exc.status_code, exc.code, exc.message) from exc
+    _get_audit(request).record(
+        event_type="dataset_accessed",
+        outcome="summary_read",
+        client_host=request.client.host if request.client else None,
+        details={"dataset_id": dataset_id, "total_samples": summary.get("total_samples", 0)},
+    )
+    return summary

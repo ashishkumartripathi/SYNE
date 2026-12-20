@@ -709,3 +709,222 @@ def reference_vocabulary_summary() -> dict:
         "unsupportedCurrentPipeline": sum(1 for s in REFERENCE_VOCABULARY_19 if s.verdict == "unsupported_current_pipeline"),
         "targets": items,
     }
+
+
+def _reference_capability_status(
+    spec: ReferenceSignSpec,
+    *,
+    active_temporal_classes: set[str] | frozenset[str],
+    validated_temporal: bool,
+) -> str:
+    """Map one 19-expression target into the 5 canonical capability statuses."""
+    if spec.verdict == "feasible_static":
+        return "verified_static"
+    if spec.id in active_temporal_classes:
+        return "verified_static" if (validated_temporal and not spec.requires_temporal) else "implemented_awaiting_evaluation"
+    if spec.verdict == "static_with_orientation_caveat":
+        return "implemented_awaiting_evaluation"
+    if spec.id == "my_name_is":
+        return "not_implemented"
+    if spec.requires_body_context:
+        return "requires_body_anchoring"
+    if spec.requires_temporal:
+        return "requires_motion_recognition"
+    return "not_implemented"
+
+
+def capability_registry(
+    active_temporal_classes: set[str] | frozenset[str] = frozenset(),
+    *,
+    validated_temporal: bool = False,
+) -> dict:
+    """Unified, non-duplicative capability registry across static 12 and target 19 expressions."""
+    alias_notes = {
+        "open_palm": "Static open hand maps to HELLO shortcut; dynamic ASL HELLO requires temple-anchor motion.",
+        "closed_fist": "Static closed fist maps to STOP shortcut; orientation-aware ASL STOP awaits signer validation.",
+        "thumbs_up": "Static thumbs-up maps to YES shortcut; dynamic ASL YES uses a nodding S-fist.",
+        "thumbs_down": "Static thumbs-down maps to NO shortcut; dynamic ASL NO snaps index/middle/thumb.",
+    }
+    static_entries = [
+        {
+            "id": g.id,
+            "display": g.display,
+            "label": g.label,
+            "sourceGroup": "core_static_12",
+            "capabilityStatus": "verified_static",
+            "evaluationBasis": "deterministic_geometry_verified; human_corpus_pending",
+            "semanticOverlapNote": alias_notes.get(g.id),
+        }
+        for g in CORE_LANDMARK_VOCABULARY
+    ]
+
+    reference_entries = []
+    status_counts: dict[str, int] = {
+        "verified_static": 0,
+        "implemented_awaiting_evaluation": 0,
+        "requires_motion_recognition": 0,
+        "requires_body_anchoring": 0,
+        "not_implemented": 0,
+    }
+    for spec in REFERENCE_VOCABULARY_19:
+        status = _reference_capability_status(
+            spec,
+            active_temporal_classes=active_temporal_classes,
+            validated_temporal=validated_temporal,
+        )
+        status_counts[status] += 1
+        reference_entries.append(
+            {
+                "id": spec.id,
+                "targetLabel": spec.target_label,
+                "sourceGroup": "reference_19",
+                "capabilityStatus": status,
+                "shippedStaticAlias": spec.shipped_handshape_alias,
+                "requirements": {
+                    "temporal": spec.requires_temporal,
+                    "twoHands": spec.requires_two_hands,
+                    "bodyContext": spec.requires_body_context,
+                    "palmOrientation": spec.requires_palm_orientation,
+                },
+                "notes": spec.notes,
+            }
+        )
+
+    return {
+        "staticCoreCount": len(static_entries),
+        "referenceTargetCount": len(reference_entries),
+        "referenceCountsByStatus": status_counts,
+        "staticCoreEntries": static_entries,
+        "referenceTargets": reference_entries,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Mission 02: Exact Four-Gesture Prototype Vocabulary (G01 - G04 only)
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True, slots=True)
+class MvpGestureSpec:
+    """One custom owner-defined gesture in the 4-gesture MVP prototype."""
+
+    id: str  # "G01" | "G02" | "G03" | "G04"
+    label: str  # "Clapping" | "Good Luck" | "Good" | "Triangle"
+    display: str
+    spoken_phrase: str
+    kind: str  # "word"
+    meaning: str
+    hand_configuration: str
+    limitations: str
+    temporal_required: bool
+    requires_two_hands: bool
+    reference_image_url: str
+
+    def to_public(self) -> dict:
+        return {
+            "id": self.id,
+            "label": self.label,
+            "display": self.display,
+            "spokenPhrase": self.spoken_phrase,
+            "kind": self.kind,
+            "meaning": self.meaning,
+            "handConfiguration": self.hand_configuration,
+            "limitations": self.limitations,
+            "temporalRequired": self.temporal_required,
+            "requiresTwoHands": self.requires_two_hands,
+            "referenceImageUrl": self.reference_image_url,
+            "modelSupport": {
+                "supported": True,
+                "engineType": "two_hand_geometric_and_temporal_rules",
+                "rawClasses": [self.id],
+                "trainSamples": 0,
+                "trainSamplesKnown": True,
+                "note": (
+                    "Custom prototype gesture using deterministic two-hand geometry / temporal rules; "
+                    "not validated ASL/ISL and pending human-participant corpus evaluation."
+                ),
+            },
+            "tags": [
+                "mvp4",
+                "two_hand",
+                "temporal" if self.temporal_required else "static_two_hand",
+            ],
+        }
+
+
+MVP_FOUR_VOCABULARY: Final[tuple[MvpGestureSpec, ...]] = (
+    MvpGestureSpec(
+        id="G01",
+        label="Clapping",
+        display="Clapping",
+        spoken_phrase="Clapping",
+        kind="word",
+        meaning="Two hands repeatedly moving together and apart in a clapping motion",
+        hand_configuration=(
+            "Both palms open/flat and brought repeatedly toward each other and apart in visible cycles."
+        ),
+        limitations=(
+            "Requires a chronological multi-frame camera sequence showing repeated approach-and-separation cycles; "
+            "rejected on single static images or motionless hands."
+        ),
+        temporal_required=True,
+        requires_two_hands=True,
+        reference_image_url="/images/mvp4/clapping.jpeg",
+    ),
+    MvpGestureSpec(
+        id="G02",
+        label="Good Luck",
+        display="Good Luck",
+        spoken_phrase="Good luck",
+        kind="word",
+        meaning="Two index fingers crossed",
+        hand_configuration=(
+            "Both hands present with middle, ring, and pinky fingers curled and both index fingers extended to cross in an X."
+        ),
+        limitations=(
+            "Requires both hands in frame with clearly separated wrists and crossing index shafts (~22 to 158 deg)."
+        ),
+        temporal_required=False,
+        requires_two_hands=True,
+        reference_image_url="/images/mvp4/good-luck.jpeg",
+    ),
+    MvpGestureSpec(
+        id="G03",
+        label="Good",
+        display="Good",
+        spoken_phrase="Good",
+        kind="word",
+        meaning="Both hands displaying thumbs-up",
+        hand_configuration=(
+            "Both hands separated cleanly with thumbs extended upward and all four fingers curled into the palm."
+        ),
+        limitations=(
+            "Requires both hands in frame displaying upward thumbs-up; rejected if only one hand is visible."
+        ),
+        temporal_required=False,
+        requires_two_hands=True,
+        reference_image_url="/images/mvp4/good.jpeg",
+    ),
+    MvpGestureSpec(
+        id="G04",
+        label="Triangle",
+        display="Triangle",
+        spoken_phrase="Triangle",
+        kind="word",
+        meaning="Both hands forming a triangular shape",
+        hand_configuration=(
+            "Open palms slanted inward so index fingertips meet at the upper apex while thumbs extend horizontally together at the bottom base."
+        ),
+        limitations=(
+            "Requires distinct apex convergence, wide lower wrist span, horizontal thumb base, and multi-frame stability in camera mode."
+        ),
+        temporal_required=False,
+        requires_two_hands=True,
+        reference_image_url="/images/mvp4/triangle.jpeg",
+    ),
+)
+
+MVP_FOUR_MAP: Final[dict[str, MvpGestureSpec]] = {g.id: g for g in MVP_FOUR_VOCABULARY}
+
+
+def public_mvp4_vocabulary() -> list[dict]:
+    """Return the exact 4 owner-defined gestures (G01-G04) in canonical order."""
+    return [g.to_public() for g in MVP_FOUR_VOCABULARY]

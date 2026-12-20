@@ -12,6 +12,7 @@ from .logging_setup import get_logger
 from .schemas import FrameRequest, ImageUrlRequest, SequenceRequest
 from .vocabulary import (
     MOTION_LETTERS,
+    capability_registry,
     public_core_vocabulary,
     public_vocabulary,
     reference_vocabulary_summary,
@@ -37,10 +38,66 @@ def health(request: Request) -> dict:
 @router.get("/gestures", tags=["vocabulary"], summary="Supported gesture vocabularies")
 def gestures(
     request: Request,
-    engine: str | None = Query(default=None, description="Optional engine filter: landmark_core or asl_cnn"),
+    engine: str | None = Query(
+        default=None,
+        description="Optional engine filter: landmark_core, landmark_mvp4, landmark_temporal, or asl_cnn",
+    ),
 ) -> dict:
     service = _service(request)
     settings = request.app.state.settings
+    if hasattr(service, "get_vocabulary"):
+        return service.get_vocabulary(engine=engine, settings=settings)
+
+    # Lightweight duck-typed fallback for stripped unit-test stubs (no internal attribute peeking).
+    if engine == "landmark_temporal":
+        ref_summary = reference_vocabulary_summary()
+        items = [
+            {
+                "id": t["id"],
+                "label": t["targetLabel"],
+                "display": t["targetLabel"],
+                "kind": "word",
+                "meaning": t["targetLabel"],
+                "handConfiguration": t["notes"],
+                "limitations": (
+                    "Body/face context required beyond Hands Landmarker."
+                    if t["requirements"]["bodyContext"]
+                    else "Requires participant-validated sequence model."
+                ),
+                "modelSupport": {
+                    "supported": t["verdict"] == "feasible_static",
+                    "rawClasses": [],
+                    "trainSamples": None,
+                    "trainSamplesKnown": False,
+                },
+                "tags": [
+                    "dynamic" if t["requirements"]["temporal"] else "static",
+                    "two_hand" if t["requirements"]["twoHands"] else "single_hand",
+                    t["verdict"],
+                ],
+            }
+            for t in ref_summary["targets"]
+        ]
+        return {
+            "schemaVersion": 2,
+            "engine": "landmark_temporal",
+            "engineType": "temporal_sequence_classifier",
+            "scope": {
+                "summary": "Sliding-window (16-24 frame) dual-hand sequence pipeline with explicit fail-closed gates.",
+                "isFullLanguageTranslation": False,
+                "supportsMotion": False,
+                "supportsGrammar": False,
+                "supportsFacialExpression": False,
+                "trained": False,
+                "calibrated": False,
+                "notes": "Promotes dynamic classes only after participant-disjoint evaluation passes F1 gates.",
+            },
+            "counts": {"words": len(items), "controls": 0, "total": len(items)},
+            "activeTemporalClasses": [],
+            "gestures": items,
+            "referenceVocabulary19": ref_summary,
+            "capabilityRegistry": capability_registry(set(), validated_temporal=False),
+        }
 
     if engine == "landmark_core":
         core_items = public_core_vocabulary()
@@ -65,10 +122,37 @@ def gestures(
             },
             "gestures": core_items,
             "referenceVocabulary19": reference_vocabulary_summary(),
+            "capabilityRegistry": capability_registry(set(), validated_temporal=False),
+        }
+
+    if engine == "landmark_ml":
+        core_items = public_core_vocabulary()
+        return {
+            "schemaVersion": 2,
+            "engine": "landmark_ml",
+            "engineType": "sklearn_landmark_classifier",
+            "scope": {
+                "summary": "Scikit-learn landmark classifier over 79-dim normalized MediaPipe hand features.",
+                "isFullLanguageTranslation": False,
+                "supportsMotion": False,
+                "supportsGrammar": False,
+                "supportsFacialExpression": False,
+                "trained": False,
+                "calibrated": False,
+                "notes": "Available only when a trained landmark_ml artifact is promoted in registry.json.",
+            },
+            "counts": {
+                "words": sum(1 for g in core_items if g["kind"] == "word"),
+                "controls": sum(1 for g in core_items if g["kind"] == "control"),
+                "total": len(core_items),
+            },
+            "gestures": core_items,
+            "referenceVocabulary19": reference_vocabulary_summary(),
+            "capabilityRegistry": capability_registry(set(), validated_temporal=False),
         }
 
     if engine not in (None, "asl_cnn"):
-        raise InvalidRequest("Query parameter 'engine' must be 'landmark_core' or 'asl_cnn'.")
+        raise InvalidRequest("Query parameter 'engine' must be 'landmark_core', 'landmark_ml', 'landmark_mvp4', 'landmark_temporal', or 'asl_cnn'.")
 
     try:
         cnn_model = getattr(service, "cnn_model", None) or service.model
@@ -112,6 +196,9 @@ def gestures(
 def model_info(request: Request) -> dict:
     service = _service(request)
     settings = request.app.state.settings
+    if hasattr(service, "get_model_info"):
+        return service.get_model_info(settings=settings)
+
     cnn_entry = getattr(service, "cnn_model", None)
     return {
         "model": service.model.public_info(),
@@ -126,19 +213,20 @@ def model_info(request: Request) -> dict:
                 "vocabularySize": 12,
             },
             "landmark_ml": {
-                "available": bool(
-                    getattr(service, "_registry", None)
-                    and service._registry.active_for_family("landmark_ml") is not None
-                ),
+                "available": False,
                 "engineType": "sklearn_landmark_classifier",
             },
             "landmark_temporal": {
                 "available": True,
+                "id": "signary-temporal-foundation-v1",
+                "version": "0.1.0",
                 "engineType": "temporal_sequence_classifier",
                 "trained": False,
                 "calibrated": False,
+                "validated": False,
                 "usable": False,
                 "status": "experimental_uncalibrated",
+                "activeClasses": [],
                 "windowSizeTarget": [16, 24],
             },
             "asl_cnn": (
@@ -148,18 +236,8 @@ def model_info(request: Request) -> dict:
             ),
         },
         "decisionPolicy": {
-            "confidenceThreshold": (
-                service._landmark_core.min_confidence
-                if getattr(settings, "default_engine", "landmark_core") == "landmark_core"
-                and hasattr(service, "_landmark_core")
-                else settings.confidence_threshold
-            ),
-            "marginThreshold": (
-                service._landmark_core.min_margin
-                if getattr(settings, "default_engine", "landmark_core") == "landmark_core"
-                and hasattr(service, "_landmark_core")
-                else settings.margin_threshold
-            ),
+            "confidenceThreshold": settings.confidence_threshold,
+            "marginThreshold": settings.margin_threshold,
             "handDetectionConfidence": settings.hand_detection_confidence,
             "cropPadding": settings.crop_padding,
             "minHandFraction": settings.min_hand_fraction,
@@ -172,6 +250,13 @@ def model_info(request: Request) -> dict:
             "startupError": service.startup_error,
         },
     }
+
+
+@router.get("/model/holistic-contract", tags=["model"], summary="Versioned holistic feature & modality contract")
+def holistic_feature_contract() -> dict:
+    from .vision.feature_contract import describe_holistic_contract
+
+    return describe_holistic_contract()
 
 
 async def _guard_content_length(request: Request, limit: int) -> None:
@@ -264,6 +349,7 @@ async def predict_frame(
         confidence_threshold=payload.confidence_threshold,
         margin_threshold=payload.margin_threshold,
         engine=payload.engine or engine,
+        mirrored=payload.mirrored,
     )
 
 
@@ -284,6 +370,7 @@ async def predict_sequence(
         confidence_threshold=payload.confidence_threshold,
         margin_threshold=payload.margin_threshold,
         engine_override=payload.engine,
+        mirrored=payload.mirrored,
     )
 
 

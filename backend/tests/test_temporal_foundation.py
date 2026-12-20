@@ -29,6 +29,7 @@ from app.vision.temporal_classifier import (
     TemporalSequenceClassifier,
 )
 from app.vision.temporal_features import (
+    TEMPORAL_FEATURE_DIM,
     TemporalFrameSample,
     TemporalSequenceError,
     extract_window_kinematics,
@@ -151,8 +152,56 @@ def test_extract_window_kinematics_captures_motion_oscillation_and_missing_dropo
     assert np.isclose(kin.dropout_fraction, 0.2, atol=1e-4)
     assert kin.primary_x_reversals >= 2
     assert kin.primary_speed_rms > 0.0
-    assert kin.feature_vector.shape == (30,)
+    assert kin.feature_vector.shape == (TEMPORAL_FEATURE_DIM,)
+    assert kin.feature_vector.shape == (44,)
+    assert kin.mean_detection_confidence > 0.9
     assert np.isfinite(kin.feature_vector).all()
+
+
+def test_temporal_boundaries_ignore_jitter_and_dropout_bridges_and_support_left_hand():
+    pts_idx = make_hand_landmarks({"thumb": False, "index": True, "middle": False, "ring": False, "pinky": False})
+    pts_rest_r = make_hand_landmarks({"thumb": True, "index": True, "middle": True, "ring": True, "pinky": True}, offset=(0.30, 0.70))
+
+    # 1. Single 5ms tiny jitter spike must NOT fire hasMotionSpan
+    jitter = []
+    for i in range(10):
+        pr = pts_idx.copy()
+        if i == 5:
+            pr[:, 0] += 0.002
+        jitter.append(TemporalFrameSample(float(i * 5), 640, 480, hands=(_detected(pr, "Right"),)))
+    kin_jitter = extract_window_kinematics(jitter)
+    assert kin_jitter.summary()["boundaries"]["hasMotionSpan"] is False
+
+    # 2. Multi-frame dropout gap bridged by slight displacement must NOT count as active motion
+    gap_jump = []
+    for i in range(10):
+        if i in (3, 4, 5):
+            gap_jump.append(TemporalFrameSample(float(i * 50), 640, 480, hands=()))
+            continue
+        pr = pts_idx.copy()
+        if i >= 6:
+            pr[:, 0] += 0.08
+        gap_jump.append(TemporalFrameSample(float(i * 50), 640, 480, hands=(_detected(pr, "Right"),)))
+    kin_gap = extract_window_kinematics(gap_jump)
+    assert kin_gap.summary()["boundaries"]["hasMotionSpan"] is False
+
+    # 3. Left-handed signer moving Left hand while Right hand rests stationary
+    left_active = []
+    for i in range(10):
+        pl = pts_idx.copy()
+        pl[:, 0] += 0.08 * np.sin(i * 0.8)
+        left_active.append(
+            TemporalFrameSample(
+                float(i * 50),
+                640,
+                480,
+                hands=(_detected(pts_rest_r, "Right"), _detected(pl, "Left")),
+            )
+        )
+    kin_left = extract_window_kinematics(left_active)
+    assert kin_left.primary_handedness == "Left"
+    assert kin_left.primary_speed_rms > 0.5
+    assert kin_left.summary()["boundaries"]["hasMotionSpan"] is True
 
 
 def test_temporal_foundation_fail_closed_states_and_two_hand_guard():

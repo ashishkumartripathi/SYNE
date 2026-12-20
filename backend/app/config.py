@@ -52,6 +52,18 @@ def _env_list(key: str, default: tuple[str, ...]) -> tuple[str, ...]:
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 
+DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "tauri://localhost",
+    "https://localhost",
+    "capacitor://localhost",
+    "http://localhost",
+)
+
 
 @dataclass(frozen=True, slots=True)
 class Settings:
@@ -104,10 +116,7 @@ class Settings:
     )
 
     # --- transport ---
-    cors_origins: tuple[str, ...] = (
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    )
+    cors_origins: tuple[str, ...] = DEFAULT_CORS_ORIGINS
     #: Directory of a built SPA to serve at "/". Empty disables static hosting.
     static_dir: Path | None = None
     #: Markdown documentation served read-only at /docs/<file>.md.
@@ -121,6 +130,20 @@ class Settings:
     data_dir: Path = BACKEND_ROOT / "data"
     enable_data_capture: bool = False
     operator_token: str = ""
+    database_url: str = ""
+    auth_jwt_secret: str = ""
+    auth_access_ttl_seconds: int = 900
+    auth_refresh_ttl_seconds: int = 2592000
+    auth_disable_rate_limits: bool = False
+    email_provider: str = "none"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_starttls: bool = True
+    smtp_use_ssl: bool = False
+    public_app_url: str = ""
     dataset_retention_days: int = 30
 
     # --- logging ---
@@ -129,7 +152,32 @@ class Settings:
     extra: dict = field(default_factory=dict)
 
 
+def _load_dotenv_if_present(env_path: Path) -> None:
+    """Populate unset environment variables from backend/.env without touching OS overrides."""
+    if not env_path.is_file():
+        return
+    try:
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if not key or not key.startswith("SIGNARY_"):
+            continue
+        val = value.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in {"'", '"'}:
+            val = val[1:-1]
+        import os
+
+        os.environ.setdefault(key, val)
+
+
 def load_settings() -> Settings:
+    _load_dotenv_if_present(BACKEND_ROOT / ".env")
     """Build settings from the current environment."""
     # Default to the build output next to this package, so `uvicorn app.main:app`
     # serves the product at "/" with no configuration. Set the variable to ""
@@ -169,7 +217,7 @@ def load_settings() -> Settings:
         max_base64_chars=_env_int("SIGNARY_MAX_BASE64_CHARS", 12 * 1024 * 1024),
         cors_origins=_env_list(
             "SIGNARY_CORS_ORIGINS",
-            ("http://localhost:5173", "http://127.0.0.1:5173"),
+            DEFAULT_CORS_ORIGINS,
         ),
         static_dir=static_dir,
         inference_workers=max(1, _env_int("SIGNARY_INFERENCE_WORKERS", 2)),
@@ -177,6 +225,20 @@ def load_settings() -> Settings:
         data_dir=Path(_env_str("SIGNARY_DATA_DIR", str(BACKEND_ROOT / "data"))),
         enable_data_capture=_env_bool("SIGNARY_ENABLE_DATA_CAPTURE", False),
         operator_token=_env_str("SIGNARY_OPERATOR_TOKEN", ""),
+        database_url=_env_str("SIGNARY_DATABASE_URL", ""),
+        auth_jwt_secret=_env_str("SIGNARY_AUTH_JWT_SECRET", ""),
+        auth_access_ttl_seconds=max(60, _env_int("SIGNARY_AUTH_ACCESS_TTL_SECONDS", 900)),
+        auth_refresh_ttl_seconds=max(300, _env_int("SIGNARY_AUTH_REFRESH_TTL_SECONDS", 2592000)),
+        auth_disable_rate_limits=_env_bool("SIGNARY_AUTH_DISABLE_RATE_LIMITS", False),
+        email_provider=_env_str("SIGNARY_EMAIL_PROVIDER", "none").lower(),
+        smtp_host=_env_str("SIGNARY_SMTP_HOST", ""),
+        smtp_port=max(1, _env_int("SIGNARY_SMTP_PORT", 587)),
+        smtp_username=_env_str("SIGNARY_SMTP_USERNAME", ""),
+        smtp_password=_env_str("SIGNARY_SMTP_PASSWORD", ""),
+        smtp_from=_env_str("SIGNARY_SMTP_FROM", ""),
+        smtp_use_starttls=_env_bool("SIGNARY_SMTP_USE_STARTTLS", True),
+        smtp_use_ssl=_env_bool("SIGNARY_SMTP_USE_SSL", False),
+        public_app_url=_env_str("SIGNARY_PUBLIC_APP_URL", ""),
         dataset_retention_days=max(1, _env_int("SIGNARY_DATASET_RETENTION_DAYS", 30)),
         log_level=_env_str("SIGNARY_LOG_LEVEL", "INFO").upper(),
         log_json=_env_bool("SIGNARY_LOG_JSON", True),

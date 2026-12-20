@@ -1,4 +1,6 @@
-# MASTER VISION — Signary
+# MASTER VISION — Syne *(Historical Signary Workstation Baseline)*
+
+> **Product Re-Foundation Note (2026-12-07):** The product formerly known as **Signary** is now **Syne**. This historical document reflects the initial December 2026 recognition-workstation milestone (`landmark_core` 12 static gestures). Syne's architecture expands into an independent, offline-first communication companion across Windows Desktop (direct communication workspace, not a website wrapper) and Native Android (`com.signary.mobile`), while preserving strict uncertainty/rejection guarantees and zero false claims of full sign-language translation.
 
 ## Vision
 

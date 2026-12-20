@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from .temporal_store import DATASET_TOOL_VERSION, HumanTemporalDatasetStore
 
 CONSENT_POLICY_VERSION = "2026-12-mission07-v1"
 VOCABULARY_VERSION = "signary_19_ref_v1_unvalidated"
+MANIFEST_SCHEMA_VERSION = "1.0.0"
 
 
 class DatasetVersionManager:
@@ -112,12 +114,21 @@ class DatasetVersionManager:
 
         all_samples = self.temporal_store.load_samples(safe_ds)
         eligible: list[dict[str, Any]] = []
+        skipped_quality_rejected = 0
+        skipped_annotation_rejected = 0
+        skipped_unannotated = 0
+        skipped_unconsented = 0
         for s in all_samples:
             q_status = s.get("quality", {}).get("status")
             ann_status = s.get("annotation", {}).get("status")
-            if q_status == "rejected" or ann_status == "rejected":
+            if q_status == "rejected":
+                skipped_quality_rejected += 1
+                continue
+            if ann_status == "rejected":
+                skipped_annotation_rejected += 1
                 continue
             if require_accepted_annotation and ann_status != "accepted":
+                skipped_unannotated += 1
                 continue
             # Ensure active non-withdrawn consent at version minting time
             try:
@@ -128,6 +139,7 @@ class DatasetVersionManager:
                     require_enrolled=True,
                 )
             except ConsentError:
+                skipped_unconsented += 1
                 continue
             eligible.append(s)
 
@@ -140,6 +152,21 @@ class DatasetVersionManager:
 
         eligible_sorted = sorted(eligible, key=lambda r: r["sample_id"])
         sample_ids = [r["sample_id"] for r in eligible_sorted]
+        participant_ids = sorted({str(r["participant_id"]) for r in eligible_sorted})
+        gesture_distribution = dict(
+            sorted(
+                Counter(
+                    str((r.get("annotation") or {}).get("target_sign_id") or r.get("sign_id") or "unknown")
+                    for r in eligible_sorted
+                ).items()
+            )
+        )
+        session_distribution = dict(sorted(Counter(str(r["session_id"]) for r in eligible_sorted).items()))
+        purpose_distribution = dict(sorted(Counter(str(r["consent_purpose"]) for r in eligible_sorted).items()))
+        version_distribution = dict(sorted(Counter(str(r["consent_version"]) for r in eligible_sorted).items()))
+        missing_meta_count = sum(
+            1 for r in eligible_sorted if self.temporal_store.detect_missing_metadata(r)
+        )
 
         # Build zero-PII provenance digest input
         digest_rows = [
@@ -187,11 +214,32 @@ class DatasetVersionManager:
                 split_manifest = exc.diagnostics
 
         core_manifest = {
+            "schema_version": MANIFEST_SCHEMA_VERSION,
             "version_id": safe_ver,
+            "dataset_version": safe_ver,
             "dataset_id": safe_ds,
             "parent_version_id": safe_parent,
             "included_sample_ids": sample_ids,
             "sample_count": len(sample_ids),
+            "participant_count": len(participant_ids),
+            "participant_ids": participant_ids,
+            "gesture_distribution": gesture_distribution,
+            "session_distribution": session_distribution,
+            "consent_coverage": {
+                "included_samples": len(sample_ids),
+                "verified_consented_samples": len(sample_ids),
+                "coverage_ratio": 1.0,
+                "purposes": purpose_distribution,
+                "consent_versions": version_distribution,
+            },
+            "missing_or_invalid_records": {
+                "total_scanned": len(all_samples),
+                "skipped_quality_rejected": skipped_quality_rejected,
+                "skipped_annotation_rejected": skipped_annotation_rejected,
+                "skipped_unannotated": skipped_unannotated,
+                "skipped_unconsented": skipped_unconsented,
+                "samples_with_missing_metadata": missing_meta_count,
+            },
             "vocabulary_version": vocabulary_version,
             "annotation_protocol_version": annotation_protocol_version,
             "consent_policy_version": consent_policy_version,
@@ -199,6 +247,12 @@ class DatasetVersionManager:
             "split_config": split_manifest,
             "consent_provenance": consent_provenance,
             "content_sha256": content_sha256,
+            "provenance": {
+                "dataset_id": safe_ds,
+                "parent_version_id": safe_parent,
+                "tool_version": DATASET_TOOL_VERSION,
+                "schema_version": MANIFEST_SCHEMA_VERSION,
+            },
             "tool_version": DATASET_TOOL_VERSION,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "privacy_note": (

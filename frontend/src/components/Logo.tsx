@@ -6,15 +6,14 @@ interface LogoProps {
 }
 
 /**
- * Signary mark: a palm with four fingers, one fingertip in signal orange — the
- * single point where a handshape becomes a character. Drawn from scratch on a
- * 32-unit grid so it stays legible down to 20px and at favicon size.
+ * Syne mark: stylized open hand with a restrained orange landmark point on the
+ * primary fingertip against dark stone.
  */
 export function Mark({ size = 30 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-      <rect width="32" height="32" rx="9" fill="#1F4B43" />
-      <g fill="#F6F4EF">
+      <rect width="32" height="32" rx="9" fill="#121110" />
+      <g fill="#FAF7F2">
         <rect x="8.6" y="19.2" width="16.7" height="7" rx="3.2" />
         <rect x="9.5" y="9.6" width="3.4" height="12" rx="1.7" />
         <rect x="13.7" y="7" width="3.4" height="14.6" rx="1.7" />
@@ -27,10 +26,10 @@ export function Mark({ size = 30 }: { size?: number }) {
         width="3.2"
         height="7.4"
         rx="1.6"
-        fill="#F6F4EF"
+        fill="#FAF7F2"
         transform="rotate(-34 7.2 19.9)"
       />
-      <circle cx="15.4" cy="7.9" r="1.9" fill="#D9542B" />
+      <circle cx="15.4" cy="7.9" r="2.2" fill="#FF5A1F" />
     </svg>
   )
 }
@@ -41,11 +40,11 @@ export default function Logo({ size = 30, withWordmark = true, className = '', t
       <Mark size={size} />
       {withWordmark && (
         <span
-          className={`font-display text-[1.35rem] leading-none tracking-[-0.01em] ${
-            tone === 'dark' ? 'text-ink' : 'text-paper-card'
+          className={`font-display text-[1.4rem] leading-none tracking-[-0.01em] ${
+            tone === 'dark' ? 'text-ink' : 'text-surface'
           }`}
         >
-          Signary
+          Syne
         </span>
       )}
     </span>

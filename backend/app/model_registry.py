@@ -295,6 +295,31 @@ class ModelRegistry:
             "models": [entry.public_info() for entry in self._entries.values()],
         }
 
+    def allocate_unique_model_id(
+        self,
+        prefix: str,
+        *,
+        stamp: str | None = None,
+        family_dir: Path | None = None,
+    ) -> tuple[str, str]:
+        """Generate a deterministic, collision-resistant model_id and version tag.
+
+        Ensures rapid sequential or same-second training runs do not overwrite an
+        existing artifact folder or collide in the manifest, while keeping explicit
+        duplicate registration checks strict in register_*.
+        """
+        base_stamp = stamp or datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        candidate_version = base_stamp
+        candidate_id = f"{prefix}-{candidate_version}"
+        seq = 1
+        while candidate_id in self._entries or (
+            family_dir is not None and (family_dir / candidate_id).exists()
+        ):
+            seq += 1
+            candidate_version = f"{base_stamp}-r{seq:02d}"
+            candidate_id = f"{prefix}-{candidate_version}"
+        return candidate_id, candidate_version
+
     def register_landmark_ml(
         self,
         *,
@@ -308,6 +333,68 @@ class ModelRegistry:
         validated: bool,
         auto_promote: bool = False,
     ) -> ModelEntry:
+        return self._register_sklearn_family(
+            model_family="landmark_ml",
+            engine_type="sklearn_landmark_classifier",
+            display_prefix="Signary Landmark ML",
+            model_id=model_id,
+            version=version,
+            dataset_version=dataset_version,
+            classes=classes,
+            metrics=metrics,
+            training_config=training_config,
+            artifact_rel_path=artifact_rel_path,
+            validated=validated,
+            auto_promote=auto_promote,
+            default_feature_dim=79,
+        )
+
+    def register_landmark_temporal(
+        self,
+        *,
+        model_id: str,
+        version: str,
+        dataset_version: str,
+        classes: list[str],
+        metrics: dict[str, Any],
+        training_config: dict[str, Any],
+        artifact_rel_path: str,
+        validated: bool,
+        auto_promote: bool = False,
+    ) -> ModelEntry:
+        return self._register_sklearn_family(
+            model_family="landmark_temporal",
+            engine_type="temporal_sequence_classifier",
+            display_prefix="Signary Temporal ML",
+            model_id=model_id,
+            version=version,
+            dataset_version=dataset_version,
+            classes=classes,
+            metrics=metrics,
+            training_config=training_config,
+            artifact_rel_path=artifact_rel_path,
+            validated=validated,
+            auto_promote=auto_promote,
+            default_feature_dim=44,
+        )
+
+    def _register_sklearn_family(
+        self,
+        *,
+        model_family: str,
+        engine_type: str,
+        display_prefix: str,
+        model_id: str,
+        version: str,
+        dataset_version: str,
+        classes: list[str],
+        metrics: dict[str, Any],
+        training_config: dict[str, Any],
+        artifact_rel_path: str,
+        validated: bool,
+        auto_promote: bool,
+        default_feature_dim: int,
+    ) -> ModelEntry:
         artifact_abs = self.model_dir / artifact_rel_path
         if not artifact_abs.exists():
             raise RegistryError(f"Model artifact missing: {artifact_abs.name}")
@@ -318,11 +405,11 @@ class ModelRegistry:
         raw_entry = {
             "id": model_id,
             "version": version,
-            "modelFamily": "landmark_ml",
-            "engineType": "sklearn_landmark_classifier",
-            "displayName": f"Signary Landmark ML ({model_id})",
+            "modelFamily": model_family,
+            "engineType": engine_type,
+            "displayName": f"{display_prefix} ({model_id})",
             "architecture": str(training_config.get("selected_algorithm", "sklearn_pipeline")),
-            "inputSize": int(training_config.get("feature_dim", 79)),
+            "inputSize": int(training_config.get("feature_dim", default_feature_dim)),
             "status": "staged" if validated else "failed_evaluation",
             "usable": bool(validated),
             "validated": bool(validated),
@@ -338,7 +425,7 @@ class ModelRegistry:
             },
             "metrics": metrics,
             "decisionPolicy": training_config,
-            "notes": "Trained on local consent-gated dataset.",
+            "notes": "Trained on local consent-gated participant-split dataset.",
         }
         self._raw_manifest.setdefault("models", []).append(raw_entry)
         entry = self._build_entry(raw_entry)
@@ -395,7 +482,7 @@ class ModelRegistry:
             raise RegistryError(
                 f"No prior validated version available to roll back family {model_family!r}."
             )
-        candidates.sort(key=lambda e: e.created_at, reverse=True)
+        candidates.sort(key=lambda e: (e.created_at, e.id), reverse=True)
         target = candidates[0]
 
         for raw in self._raw_manifest.get("models", []):

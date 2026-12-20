@@ -1,33 +1,43 @@
 import { useEffect, useState } from 'react'
-import { api } from '../lib/api'
+import { ApiError, api } from '../lib/api'
+import { getBackendEndpointConfig, subscribeBackendConfig } from '../platform'
 import type { HealthResponse } from '../lib/types'
 
-type Phase = 'checking' | 'online' | 'degraded' | 'offline'
+type Phase = 'checking' | 'online' | 'degraded' | 'offline' | 'unconfigured'
 
-/**
- * Shows whether a real recognition backend is reachable.
- *
- * This exists because several things on the landing page depend on the API being
- * alive. Displaying a green "online" badge only when `/api/v1/health` actually
- * returns ok is the difference between a product and a mock-up.
- */
-export default function ApiStatus({ className = '' }: { className?: string }) {
+export default function ApiStatus({
+  className = '',
+  offlineIndependent = false,
+}: {
+  className?: string
+  offlineIndependent?: boolean
+}) {
   const [phase, setPhase] = useState<Phase>('checking')
   const [detail, setDetail] = useState<HealthResponse | null>(null)
+  const [revision, setRevision] = useState(0)
+
+  useEffect(() => subscribeBackendConfig(() => setRevision((r) => r + 1)), [])
 
   useEffect(() => {
     let cancelled = false
     let timer: number | undefined
 
     const check = async () => {
+      if (getBackendEndpointConfig().requiresExplicitConfig) {
+        if (!cancelled) {
+          setPhase('unconfigured')
+          setDetail(null)
+        }
+        return
+      }
       try {
         const health = await api.health({ timeoutMs: 3500 })
         if (cancelled) return
         setDetail(health)
         setPhase(health.status === 'ok' ? 'online' : 'degraded')
-      } catch {
+      } catch (err) {
         if (cancelled) return
-        setPhase('offline')
+        setPhase(err instanceof ApiError && err.code === 'backend_unconfigured' ? 'unconfigured' : 'offline')
         setDetail(null)
       }
       timer = window.setTimeout(check, 20000)
@@ -38,31 +48,36 @@ export default function ApiStatus({ className = '' }: { className?: string }) {
       cancelled = true
       if (timer) window.clearTimeout(timer)
     }
-  }, [])
+  }, [revision])
 
-  const label =
-    phase === 'online'
-      ? `Recogniser online${detail?.model ? ` · ${detail.model.id} v${detail.model.version}` : ''}`
+  const label = offlineIndependent
+    ? phase === 'online'
+      ? 'On-device · Sync connected'
+      : 'On-device · Offline ready'
+    : phase === 'online'
+      ? `API online${detail?.model ? ` · ${detail.model.id} v${detail.model.version}` : ''}`
       : phase === 'degraded'
-        ? 'Recogniser degraded — model not loaded'
-        : phase === 'offline'
-          ? 'Recogniser offline — start the API server'
-          : 'Checking recogniser…'
+        ? 'API degraded — model not loaded'
+        : phase === 'unconfigured'
+          ? 'Backend URL not set — open Backend setup'
+          : phase === 'offline'
+            ? 'API offline — start backend server'
+            : 'Checking API…'
 
   const dot =
-    phase === 'online'
-      ? 'bg-forest-400'
-      : phase === 'degraded'
+    offlineIndependent || phase === 'online'
+      ? 'bg-success'
+      : phase === 'degraded' || phase === 'unconfigured'
         ? 'bg-warn'
         : phase === 'offline'
           ? 'bg-danger'
           : 'bg-ink-faint'
 
   return (
-    <span className={`inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted ${className}`}>
-      <span className="relative flex h-1.5 w-1.5">
+    <span className={`inline-flex max-w-full flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-[0.11em] text-ink-muted ${className}`}>
+      <span className="relative flex h-2 w-2 shrink-0">
         <span className={`absolute inline-flex h-full w-full rounded-full ${dot} ${phase === 'online' ? 'animate-breathe' : ''}`} />
-        <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${dot}`} />
+        <span className={`relative inline-flex h-2 w-2 rounded-full ${dot}`} />
       </span>
       {label}
     </span>

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import SpeechWaveform from '../components/SpeechWaveform'
+import { useSpeech } from '../lib/useSpeech'
 
 interface Props {
   text: string
@@ -7,14 +9,29 @@ interface Props {
   onClear: () => void
   onSpace: () => void
   lastEvent: { display: string; at: number } | null
+  onSpeakText?: (value: string) => boolean | void
+  onStopSpeech?: () => void
+  speaking?: boolean
+  speechSupported?: boolean
 }
 
 const MAX = 400
 
-export default function TranscriptPanel({ text, onChange, onUndo, onClear, onSpace, lastEvent }: Props) {
+export default function TranscriptPanel({
+  text,
+  onChange,
+  onUndo,
+  onClear,
+  onSpace,
+  lastEvent,
+  onSpeakText,
+  onStopSpeech,
+  speaking: externalSpeaking,
+  speechSupported,
+}: Props) {
   const [copied, setCopied] = useState(false)
-  const [speaking, setSpeaking] = useState(false)
   const [announcement, setAnnouncement] = useState('')
+  const fallbackSpeech = useSpeech()
 
   useEffect(() => {
     if (lastEvent) setAnnouncement(`Inserted ${lastEvent.display.trim() || 'space'}`)
@@ -32,33 +49,41 @@ export default function TranscriptPanel({ text, onChange, onUndo, onClear, onSpa
       await navigator.clipboard.writeText(text)
       setCopied(true)
     } catch {
-      // Clipboard is unavailable over plain http on some browsers. Falling back to
-      // selecting the textarea keeps the action useful instead of failing silently.
       const area = document.getElementById('transcript-input') as HTMLTextAreaElement | null
       area?.select()
     }
   }, [text])
 
-  const speak = useCallback(() => {
-    if (!text || typeof window.speechSynthesis === 'undefined') return
-    window.speechSynthesis.cancel()
-    const utterance = new SpeechSynthesisUtterance(text)
-    utterance.rate = 0.95
-    utterance.onstart = () => setSpeaking(true)
-    utterance.onend = () => setSpeaking(false)
-    utterance.onerror = () => setSpeaking(false)
-    window.speechSynthesis.speak(utterance)
-  }, [text])
+  const speechAvailable = speechSupported ?? fallbackSpeech.supported
+  const isSpeaking = externalSpeaking ?? fallbackSpeech.speaking
 
-  useEffect(() => () => window.speechSynthesis?.cancel(), [])
+  const speak = useCallback(() => {
+    if (!text) return
+    if (onSpeakText) {
+      onSpeakText(text)
+      return
+    }
+    fallbackSpeech.speak(text)
+  }, [fallbackSpeech, onSpeakText, text])
+
+  const stopSpeech = useCallback(() => {
+    if (onStopSpeech) {
+      onStopSpeech()
+      return
+    }
+    fallbackSpeech.stop()
+  }, [fallbackSpeech, onStopSpeech])
 
   return (
-    <section className="rounded-xl2 border border-line bg-paper-card p-5 shadow-card" aria-labelledby="transcript-heading">
+    <section className="card p-4 sm:p-5" aria-labelledby="transcript-heading">
       <div className="flex items-center justify-between gap-3">
-        <h2 id="transcript-heading" className="label-mono">
-          Transcript
-        </h2>
-        <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink-faint tabular">
+        <div className="flex items-center gap-2">
+          <h2 id="transcript-heading" className="label-mono">
+            Transcript
+          </h2>
+          <SpeechWaveform active={isSpeaking} bars={4} />
+        </div>
+        <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink-muted tabular">
           {text.length}/{MAX}
         </span>
       </div>
@@ -70,21 +95,26 @@ export default function TranscriptPanel({ text, onChange, onUndo, onClear, onSpa
         id="transcript-input"
         value={text}
         onChange={(event) => onChange(event.target.value.slice(0, MAX))}
-        placeholder="Recognised letters appear here. You can type or edit this text at any time."
+        placeholder="Confirmed gestures build your message…"
         spellCheck={false}
-        rows={4}
-        className="mt-3 w-full resize-y rounded-xl border border-line bg-paper px-3.5 py-3 font-sans text-[1.02rem] leading-relaxed tracking-[0.03em] text-ink placeholder:text-ink-faint/80 focus:border-forest-300 focus:bg-paper-card focus:outline-none"
+        rows={3}
+        className="mt-2.5 w-full resize-y rounded-xl border border-line bg-paper px-3.5 py-2.5 font-sans text-[1rem] leading-relaxed tracking-[0.015em] text-ink placeholder:text-ink-faint focus:border-brand-500 focus:bg-surface focus:outline-none"
       />
 
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <button type="button" onClick={onSpace} className="btn-quiet !px-2.5 !py-1.5 !text-[11.5px]" title="Insert a space">
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onSpace}
+          className="btn-quiet border border-line bg-paper !px-2.5 !py-1.5 !text-[11.5px]"
+          title="Insert a space"
+        >
           Space
         </button>
         <button
           type="button"
           onClick={onUndo}
           disabled={text.length === 0}
-          className="btn-quiet !px-2.5 !py-1.5 !text-[11.5px]"
+          className="btn-quiet border border-line bg-paper !px-2.5 !py-1.5 !text-[11.5px]"
           title="Remove the last character"
         >
           Undo
@@ -93,7 +123,7 @@ export default function TranscriptPanel({ text, onChange, onUndo, onClear, onSpa
           type="button"
           onClick={onClear}
           disabled={text.length === 0}
-          className="btn-quiet !px-2.5 !py-1.5 !text-[11.5px]"
+          className="btn-quiet border border-line bg-paper !px-2.5 !py-1.5 !text-[11.5px]"
         >
           Clear
         </button>
@@ -104,18 +134,22 @@ export default function TranscriptPanel({ text, onChange, onUndo, onClear, onSpa
           type="button"
           onClick={() => void copy()}
           disabled={text.length === 0}
-          className="btn-quiet !px-2.5 !py-1.5 !text-[11.5px]"
+          className="btn-quiet border border-line bg-paper !px-2.5 !py-1.5 !text-[11.5px]"
         >
           {copied ? 'Copied' : 'Copy'}
         </button>
         <button
           type="button"
-          onClick={speak}
-          disabled={text.length === 0 || typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined'}
-          className="btn-quiet !px-2.5 !py-1.5 !text-[11.5px]"
-          title="Read the transcript aloud using your browser's voice"
+          onClick={isSpeaking ? stopSpeech : speak}
+          disabled={(!isSpeaking && text.length === 0) || !speechAvailable}
+          className="btn-quiet border border-brand-200 bg-brand-50 text-brand-700 !px-2.5 !py-1.5 !text-[11.5px] hover:bg-brand-100"
+          title={
+            isSpeaking
+              ? 'Stop active speech playback'
+              : 'Read or replay transcript aloud using your selected presenter voice'
+          }
         >
-          {speaking ? 'Speaking…' : 'Speak'}
+          {isSpeaking ? 'Speaking… (Stop)' : 'Replay / Speak'}
         </button>
       </div>
 
@@ -123,9 +157,8 @@ export default function TranscriptPanel({ text, onChange, onUndo, onClear, onSpa
         {announcement}
       </p>
 
-      <p className="mt-3 border-t border-line pt-3 text-[11px] leading-relaxed text-ink-faint">
-        Letters are inserted after three consecutive matching results. Space and delete are gestures in
-        the vocabulary; everything here is ordinary editable text.
+      <p className="mt-2.5 border-t border-line pt-2 font-mono text-[9.5px] uppercase tracking-[0.09em] text-ink-muted">
+        Confirmed only · Editable · Web Speech TTS
       </p>
     </section>
   )

@@ -281,3 +281,60 @@ def test_operator_boundary_and_zero_frame_persistence(tmp_path: Path, isolated_m
             headers={"Authorization": "Bearer secret-operator-token-42"},
         )
         assert r_promote_fail.status_code == 400
+
+
+def test_registry_unique_model_id_allocation_and_duplicate_rejection(
+    tmp_path: Path, isolated_models_dir: Path
+):
+    registry = ModelRegistry(isolated_models_dir).load()
+    family_dir = isolated_models_dir / "landmark_ml"
+    fixed_stamp = "20261206-120000"
+
+    id1, ver1 = registry.allocate_unique_model_id(
+        "signary-landmark-ml-ds", stamp=fixed_stamp, family_dir=family_dir
+    )
+    assert id1 == f"signary-landmark-ml-ds-{fixed_stamp}"
+    assert ver1 == fixed_stamp
+
+    # Simulate an existing on-disk directory with the first ID before manifest registration
+    (family_dir / id1).mkdir(parents=True, exist_ok=True)
+    art1 = family_dir / id1 / "model.pkl"
+    with open(art1, "wb") as f:
+        pickle.dump({"pipeline": DummyClassifier(), "classes": ["a", "b"]}, f)
+
+    id2, ver2 = registry.allocate_unique_model_id(
+        "signary-landmark-ml-ds", stamp=fixed_stamp, family_dir=family_dir
+    )
+    assert id2 == f"signary-landmark-ml-ds-{fixed_stamp}-r02"
+    assert ver2 == f"{fixed_stamp}-r02"
+
+    # Register id1 cleanly, then verify explicit duplicate model_id is still strictly rejected
+    registry.register_landmark_ml(
+        model_id=id1,
+        version=ver1,
+        dataset_version="ds:10",
+        classes=["a", "b"],
+        metrics={"macro_f1": 0.9},
+        training_config={"selected_algorithm": "dummy", "feature_dim": 79},
+        artifact_rel_path=f"landmark_ml/{id1}/model.pkl",
+        validated=True,
+        auto_promote=False,
+    )
+    id3, ver3 = registry.allocate_unique_model_id(
+        "signary-landmark-ml-ds", stamp=fixed_stamp, family_dir=family_dir
+    )
+    assert id3 == f"signary-landmark-ml-ds-{fixed_stamp}-r02"
+    assert ver3 == f"{fixed_stamp}-r02"
+
+    with pytest.raises(RegistryError, match="already exists"):
+        registry.register_landmark_ml(
+            model_id=id1,
+            version=ver1,
+            dataset_version="ds:10",
+            classes=["a", "b"],
+            metrics={"macro_f1": 0.9},
+            training_config={"selected_algorithm": "dummy", "feature_dim": 79},
+            artifact_rel_path=f"landmark_ml/{id1}/model.pkl",
+            validated=True,
+            auto_promote=False,
+        )

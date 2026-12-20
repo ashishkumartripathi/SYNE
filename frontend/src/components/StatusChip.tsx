@@ -2,17 +2,24 @@ import { STATUS_META } from '../lib/status'
 import type { RecognitionStatus } from '../lib/types'
 
 const TONES: Record<string, string> = {
-  ok: 'border-forest-200 bg-forest-50 text-forest-700',
+  ok: 'border-success/25 bg-success-soft text-success',
   hold: 'border-warn/25 bg-warn-soft text-warn',
-  warn: 'border-danger/20 bg-danger-soft text-danger',
+  warn: 'border-danger/25 bg-danger-soft text-danger',
   idle: 'border-line bg-paper-deep text-ink-muted',
 }
 
 const DOTS: Record<string, string> = {
-  ok: 'bg-forest-500',
+  ok: 'bg-success',
   hold: 'bg-warn',
   warn: 'bg-danger',
   idle: 'bg-ink-faint',
+}
+
+const SYMBOLS: Record<string, string> = {
+  ok: '✓',
+  hold: '◐',
+  warn: '!',
+  idle: '○',
 }
 
 export default function StatusChip({
@@ -33,6 +40,9 @@ export default function StatusChip({
       aria-live="polite"
     >
       <span className={`h-1.5 w-1.5 rounded-full ${DOTS[meta.tone]}`} aria-hidden="true" />
+      <span aria-hidden="true" className="text-[9px] leading-none font-bold">
+        {SYMBOLS[meta.tone]}
+      </span>
       {meta.label}
     </span>
   )

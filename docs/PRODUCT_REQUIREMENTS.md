@@ -1,6 +1,6 @@
-# Signary — Product Requirements & Baseline Status
+# Syne *(formerly Signary)* — Historical Product Requirements Snapshot
 
-Last reconciled: **2026-12-05**. Status reflects verified code and tests on `main`.
+Last reconciled: **2026-12-05** *(Initial workstation baseline snapshot prior to the Syne product re-foundation)*. See [`AI_MODEL_CARD.md`](AI_MODEL_CARD.md), [`TESTING_REPORT.md`](TESTING_REPORT.md), and [`ARCHITECTURE.md`](ARCHITECTURE.md) for current reconciled capabilities across desktop/web (`landmark_core` + `landmark_mvp4` prototype) and offline Native Android (`com.signary.mobile`).
 
 ---
 

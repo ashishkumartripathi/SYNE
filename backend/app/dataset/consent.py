@@ -16,7 +16,35 @@ ALLOWED_PURPOSES = frozenset(
         "landmark_training",
         "gesture_evaluation",
         "temporal_training",
+        "commercial_model_training",
         "research_sharing",
+    }
+)
+REQUIRED_CONSENT_CLAUSES: tuple[str, ...] = (
+    "recording_permission",
+    "storage_and_processing",
+    "commercial_model_training",
+    "feature_extraction_and_landmarks",
+    "research_and_evaluation",
+    "withdrawal_procedure",
+    "retention_and_deletion",
+    "demonstration_usage",
+)
+CORE_MANDATORY_CLAUSES: frozenset[str] = frozenset(
+    {
+        "recording_permission",
+        "storage_and_processing",
+        "feature_extraction_and_landmarks",
+        "withdrawal_procedure",
+        "retention_and_deletion",
+    }
+)
+PRODUCT_ONLY_PURPOSES = frozenset(
+    {
+        "product_use",
+        "camera_permission",
+        "live_inference",
+        "webcam_preview",
     }
 )
 
@@ -24,6 +52,31 @@ _SAFE_SLUG = re.compile(r"^[a-zA-Z0-9_.-]{1,64}$")
 _SAFE_PARTICIPANT_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 _ALLOWED_PROFICIENCY = frozenset({"unknown", "beginner", "intermediate", "fluent", "native"})
 _ALLOWED_DOMINANT_HAND = frozenset({"unknown", "right", "left", "ambidextrous"})
+_FORBIDDEN_PII_KEYS = frozenset(
+    {
+        "name",
+        "full_name",
+        "first_name",
+        "last_name",
+        "email",
+        "email_address",
+        "phone",
+        "phone_number",
+        "mobile",
+        "address",
+        "street",
+        "city",
+        "postal_code",
+        "zip",
+        "ssn",
+        "passport",
+        "dob",
+        "date_of_birth",
+        "ip",
+        "ip_address",
+        "user_agent",
+    }
+)
 
 
 class ConsentError(ValueError):
@@ -37,6 +90,16 @@ class ConsentError(ValueError):
 
 
 def validate_consent_purpose(purpose: str) -> str:
+    cleaned = (purpose or "").strip().lower()
+    if cleaned in PRODUCT_ONLY_PURPOSES:
+        raise ConsentError(
+            "product_use_cannot_authorize_dataset",
+            (
+                f"Purpose {purpose!r} covers ordinary camera/product use only and never authorizes "
+                f"dataset storage or model training. Choose from {sorted(ALLOWED_PURPOSES)}."
+            ),
+            status_code=403,
+        )
     if purpose not in ALLOWED_PURPOSES:
         raise ConsentError(
             "invalid_consent_purpose",
@@ -44,6 +107,65 @@ def validate_consent_purpose(purpose: str) -> str:
             status_code=400,
         )
     return purpose
+
+
+def validate_no_pii_metadata(metadata: dict[str, Any] | None) -> None:
+    """Reject direct personal identifiers (names, emails, phones, addresses, IPs) in dataset metadata."""
+    if not metadata:
+        return
+    for raw_k, raw_v in metadata.items():
+        key = str(raw_k).strip().lower()
+        if key in _FORBIDDEN_PII_KEYS:
+            raise ConsentError(
+                "pii_metadata_disallowed",
+                f"Metadata key {raw_k!r} is disallowed: do not store personal identifiers in the dataset.",
+                status_code=400,
+            )
+        if raw_v is not None:
+            val_str = str(raw_v)
+            if "@" in val_str or "mailto:" in val_str.lower():
+                raise ConsentError(
+                    "pii_metadata_disallowed",
+                    f"Metadata field {raw_k!r} contains an email-like identifier; use pseudonymous codes only.",
+                    status_code=400,
+                )
+
+
+def consent_policy_disclosure(retention_days: int) -> dict[str, Any]:
+    """Structured consent & privacy disclosure separated cleanly from camera permission."""
+    return {
+        "schemaVersion": 2,
+        "cameraPermissionIsNotConsent": True,
+        "noPreselectedConsent": True,
+        "demonstrationPermissionSeparate": True,
+        "productUsePurposesExcluded": sorted(PRODUCT_ONLY_PURPOSES),
+        "allowedDatasetPurposes": sorted(ALLOWED_PURPOSES),
+        "requiredConsentClauses": [
+            {"id": "recording_permission", "label": "Permission to capture temporary signing frames/landmarks", "mandatory": True},
+            {"id": "storage_and_processing", "label": "Dataset storage & local processing on SYNE storage", "mandatory": True},
+            {"id": "commercial_model_training", "label": "Commercial SYNE model-training permission", "mandatory": True},
+            {"id": "feature_extraction_and_landmarks", "label": "Holistic 48D landmark feature extraction & retention", "mandatory": True},
+            {"id": "research_and_evaluation", "label": "Unseen-signer evaluation & scientific research use", "mandatory": True},
+            {"id": "withdrawal_procedure", "label": "Right to withdraw & invalidate derived training artifacts at any time", "mandatory": True},
+            {"id": "retention_and_deletion", "label": f"Retention limit ({retention_days} days) & deletion policy", "mandatory": True},
+            {"id": "demonstration_usage", "label": "Optional permission to show recordings in SYNE demonstrations", "mandatory": False},
+        ],
+        "whatIsRecorded": [
+            "21-point normalized hand landmarks, upper-body anchors, non-manual cues, and timestamps per captured frame",
+            "Non-identifying environment & device tags (lighting, background, distance_tag, camera_fps, device_class)",
+            "Pseudonymous participant ID, session ID, consent ID/version, clause acknowledgements, and human annotation status",
+        ],
+        "whyRecordingsAreUsed": (
+            "Consented human sequences are used strictly for participant-disjoint evaluation and local training "
+            "behind operator gating. Nothing is uploaded to external third-party AI services."
+        ),
+        "prohibitedData": sorted(_FORBIDDEN_PII_KEYS),
+        "retentionPolicyDays": retention_days,
+        "withdrawalAndDeletion": (
+            "Participants may withdraw globally or per purpose at any time via /api/v1/dataset/consent/withdraw, "
+            "blocking future capture, deleting stored samples, cascading into provenance revocation, and invalidating derived training manifests."
+        ),
+    }
 
 
 def validate_consent_version(version: str) -> str:
@@ -170,6 +292,33 @@ class ConsentLedger:
     def is_enrolled(self, participant_id: str) -> bool:
         return self.get_participant(participant_id) is not None
 
+    def list_participants_with_consent(self, *, dataset_id: str | None = None) -> list[dict[str, Any]]:
+        """List enrolled pseudonymous participants alongside consent state (zero PII)."""
+        with self._lock:
+            participants = self._load_jsonl(self.participants_path)
+            events = self._load_events()
+        out: list[dict[str, Any]] = []
+        for p in participants:
+            pid = p.get("participant_id")
+            if not pid:
+                continue
+            status = self._compute_status(events, pid, dataset_id=dataset_id)
+            out.append(
+                {
+                    "participant_id": pid,
+                    "preferred_hand": p.get("preferred_hand", "unknown"),
+                    "signer_proficiency": p.get("signer_proficiency", "unknown"),
+                    "protocol_version": p.get("protocol_version", "1.0"),
+                    "enrolled_at": p.get("enrolled_at"),
+                    "consent_status": status["status"],
+                    "withdrawn": status["withdrawn"],
+                    "active_purposes": status["active_purposes"],
+                    "withdrawn_purposes": status["withdrawn_purposes"],
+                    "last_consent_id": status["last_consent_id"],
+                }
+            )
+        return out
+
     def delete_participant_record(self, participant_id: str) -> bool:
         """Remove participant enrollment profile from participants.jsonl."""
         safe_pid = validate_pseudonymous_id(participant_id, "participant_id")
@@ -295,6 +444,8 @@ class ConsentLedger:
         consent_granted: bool = True,
         allow_reconsent: bool = False,
         require_enrolled: bool = True,
+        consent_clauses: dict[str, bool] | None = None,
+        require_all_clauses: bool = False,
     ) -> dict[str, Any]:
         """Explicitly record a purpose-specific, versioned consent grant."""
         safe_pid = validate_pseudonymous_id(subject_id, "subject_id")
@@ -306,6 +457,29 @@ class ConsentLedger:
             )
         clean_purpose = validate_consent_purpose(purpose)
         clean_version = validate_consent_version(consent_version)
+
+        normalized_clauses: dict[str, bool] = {}
+        if consent_clauses is not None or require_all_clauses:
+            raw_clauses = consent_clauses or {}
+            missing_or_false: list[str] = []
+            required_now = set(CORE_MANDATORY_CLAUSES)
+            if clean_purpose == "commercial_model_training":
+                required_now.add("commercial_model_training")
+            if clean_purpose in {"temporal_training", "research_sharing", "gesture_evaluation"}:
+                required_now.add("research_and_evaluation")
+            for k in sorted(required_now):
+                if not bool(raw_clauses.get(k, False)):
+                    missing_or_false.append(k)
+            if missing_or_false:
+                raise ConsentError(
+                    "incomplete_consent_clauses",
+                    f"Mandatory consent clauses missing or unchecked: {', '.join(missing_or_false)}.",
+                    status_code=403,
+                )
+            for k in REQUIRED_CONSENT_CLAUSES:
+                if k in raw_clauses:
+                    normalized_clauses[k] = bool(raw_clauses[k])
+            normalized_clauses.setdefault("demonstration_usage", False)
 
         with self._lock:
             if require_enrolled:
@@ -335,6 +509,7 @@ class ConsentLedger:
                 "dataset_id": dataset_id or "*",
                 "purpose": clean_purpose,
                 "consent_version": clean_version,
+                "consent_clauses": normalized_clauses or None,
                 "reconsented": bool(allow_reconsent and purpose_blocked),
                 "recorded_at": datetime.now(timezone.utc).isoformat(),
             }

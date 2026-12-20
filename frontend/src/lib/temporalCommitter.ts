@@ -8,15 +8,14 @@ import type { GestureRef, RecognitionStatus } from './types'
  * sliding-window re-triggers on trailing frames.
  *
  * Policy:
- * 1. Track explicit sequence phases: `idle` | `collecting` | `candidate` | `recognized` | `cooldown` | `interrupted`.
- * 2. Require either `requiredConfirmations` sequential candidate ticks (default 2)
- *    before committing a dynamic token.
+ * 1. Expose both coarse `phase` (`idle` | `collecting` | `candidate` | `recognized` | `cooldown` | `interrupted`)
+ *    and fine-grained `lifecycleState` (`idle` | `motion_detected` | `sequence_accumulating` | `sequence_complete`
+ *    | `awaiting_classification` | `candidate_recognized` | `ambiguous` | `rejected` | `confirmed`).
+ * 2. Require `requiredConfirmations` sequential candidate ticks (default 2) before emitting a dynamic token.
  * 3. Enforce duplicate suppression via BOTH a time cooldown (`cooldownMs`) AND
- *    neutral-return/transition release (`requireNeutralReturn`): once a dynamic
- *    sign commits, the same sign cannot fire again until the signer exits via
- *    `no_hand`, `unknown`, `rest`, `uncertain`, or a different recognized sign.
- * 4. Treat interrupted streams (`interrupted_hand_dropout`, gap > `maxGapMs`, or
- *    `insufficient_temporal_window`) explicitly without emitting partial noise.
+ *    neutral-return/transition release (`requireNeutralReturn`).
+ * 4. Never fall back silently to static single-frame classification; treat interrupted,
+ *    insufficient, ambiguous, and unvalidated states explicitly.
  */
 
 export type TemporalPhase =
@@ -26,6 +25,17 @@ export type TemporalPhase =
   | 'recognized'
   | 'cooldown'
   | 'interrupted'
+
+export type TemporalLifecycleState =
+  | 'idle'
+  | 'motion_detected'
+  | 'sequence_accumulating'
+  | 'sequence_complete'
+  | 'awaiting_classification'
+  | 'candidate_recognized'
+  | 'ambiguous'
+  | 'rejected'
+  | 'confirmed'
 
 export interface TemporalCommitConfig {
   requiredConfirmations: number
@@ -52,6 +62,7 @@ export interface TemporalCommitEvent {
 
 export interface TemporalCommitState {
   phase: TemporalPhase
+  lifecycleState: TemporalLifecycleState
   text: string
   candidateLabel: string | null
   confirmCount: number
@@ -64,6 +75,7 @@ export interface TemporalCommitState {
 
 export const initialTemporalCommitState: TemporalCommitState = {
   phase: 'idle',
+  lifecycleState: 'idle',
   text: '',
   candidateLabel: null,
   confirmCount: 0,
@@ -74,6 +86,40 @@ export const initialTemporalCommitState: TemporalCommitState = {
   interruptionReason: null,
 }
 
+function resolveNonRecognizedLifecycle(input: {
+  status: RecognitionStatus
+  rejectionReason?: string | null
+  hasMotionSpan?: boolean
+  sequenceComplete?: boolean
+  predictionCategory?: string
+}): TemporalLifecycleState {
+  const { status, rejectionReason, hasMotionSpan, sequenceComplete, predictionCategory } = input
+  if (status === 'no_hand') return 'idle'
+  if (rejectionReason === 'insufficient_temporal_window') {
+    return hasMotionSpan ? 'motion_detected' : 'sequence_accumulating'
+  }
+  if (
+    rejectionReason === 'temporal_model_untrained' ||
+    predictionCategory === 'motion_awaiting_validation'
+  ) {
+    return sequenceComplete ? 'awaiting_classification' : hasMotionSpan ? 'motion_detected' : 'sequence_accumulating'
+  }
+  if (rejectionReason === 'ambiguous_margin') {
+    return 'ambiguous'
+  }
+  if (sequenceComplete && !rejectionReason) {
+    return 'sequence_complete'
+  }
+  return 'rejected'
+}
+
+export function confirmTemporalCandidate(state: TemporalCommitState): TemporalCommitState {
+  return {
+    ...state,
+    lifecycleState: 'confirmed',
+  }
+}
+
 export function advanceTemporal(
   state: TemporalCommitState,
   input: {
@@ -81,6 +127,9 @@ export function advanceTemporal(
     gesture: GestureRef | null
     timestampMs: number
     rejectionReason?: string | null
+    hasMotionSpan?: boolean
+    sequenceComplete?: boolean
+    predictionCategory?: string
   },
   config: TemporalCommitConfig = DEFAULT_TEMPORAL_COMMIT_CONFIG,
 ): { state: TemporalCommitState; committed: TemporalCommitEvent | null } {
@@ -93,6 +142,7 @@ export function advanceTemporal(
       state: {
         ...state,
         phase: 'interrupted',
+        lifecycleState: 'rejected',
         candidateLabel: null,
         confirmCount: 0,
         awaitingNeutralFor: null,
@@ -107,6 +157,7 @@ export function advanceTemporal(
       state: {
         ...state,
         phase: 'interrupted',
+        lifecycleState: 'rejected',
         candidateLabel: null,
         confirmCount: 0,
         lastTimestampMs: timestampMs,
@@ -122,6 +173,7 @@ export function advanceTemporal(
       state: {
         ...state,
         phase: 'idle',
+        lifecycleState: 'idle',
         candidateLabel: null,
         confirmCount: 0,
         lastTimestampMs: timestampMs,
@@ -150,6 +202,7 @@ export function advanceTemporal(
             : rejectionReason === 'insufficient_temporal_window'
               ? 'collecting'
               : 'idle',
+        lifecycleState: resolveNonRecognizedLifecycle(input),
         candidateLabel: null,
         confirmCount: 0,
         lastTimestampMs: timestampMs,
@@ -171,6 +224,7 @@ export function advanceTemporal(
       state: {
         ...state,
         phase: 'cooldown',
+        lifecycleState: 'confirmed',
         candidateLabel: gesture.label,
         confirmCount: 0,
         lastTimestampMs: timestampMs,
@@ -188,6 +242,7 @@ export function advanceTemporal(
       state: {
         ...state,
         phase: 'candidate',
+        lifecycleState: 'candidate_recognized',
         candidateLabel: gesture.label,
         confirmCount,
         lastTimestampMs: timestampMs,
@@ -207,6 +262,7 @@ export function advanceTemporal(
       state: {
         ...state,
         phase: 'cooldown',
+        lifecycleState: 'confirmed',
         candidateLabel: gesture.label,
         confirmCount,
         lastTimestampMs: timestampMs,
@@ -229,6 +285,7 @@ export function advanceTemporal(
   return {
     state: {
       phase: 'recognized',
+      lifecycleState: 'confirmed',
       text: nextText,
       candidateLabel: gesture.label,
       confirmCount: 0,

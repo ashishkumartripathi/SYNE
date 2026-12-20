@@ -5,15 +5,20 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
-from ..vocabulary import CORE_LANDMARK_MAP, REFERENCE_VOCABULARY_19
+from ..vocabulary import CORE_LANDMARK_MAP, MVP_FOUR_MAP, REFERENCE_VOCABULARY_19
 
-QUALITY_CHECK_VERSION = "1.0.0"
-ANNOTATION_PROTOCOL_VERSION = "1.0.0"
+QUALITY_CHECK_VERSION = "1.1.0"
+ANNOTATION_PROTOCOL_VERSION = "1.1.0"
 
-ALLOWED_SIGN_LANGUAGES = frozenset({"ASL", "ISL", "BSL", "AUSLAN", "LSF", "OTHER"})
-ALLOWED_VOCABULARIES = frozenset({"signary_19_ref", "core_12", "custom"})
+ALLOWED_SIGN_LANGUAGES = frozenset({"ASL", "ISL", "BSL", "AUSLAN", "LSF", "CUSTOM", "OTHER"})
+ALLOWED_VOCABULARIES = frozenset({"signary_19_ref", "core_12", "signary_mvp_4", "negative_idle", "custom"})
+NEGATIVE_IDLE_CLASSES = frozenset({"stationary_idle", "rest_pose", "non_sign_transition"})
+SEQUENCE_TYPES = frozenset({"isolated", "continuous_multi_sign", "idle_negative"})
+TWO_HAND_INTERACTIONS = frozenset({"none", "symmetric", "asymmetric", "alternating"})
+SPATIAL_ZONES = frozenset({"neutral_space", "chin", "chest", "forehead", "shoulder", "two_hand_center"})
 
 ANNOTATION_STATES = frozenset(
     {
@@ -162,6 +167,44 @@ def validate_vocabulary_reference(
             "spec_requires_body_context": False,
         }
 
+    if vocabulary_id == "signary_mvp_4":
+        mvp_spec = MVP_FOUR_MAP.get(sign_id)
+        if mvp_spec is None:
+            raise QualityError(
+                "invalid_vocabulary_reference",
+                f"sign_id {sign_id!r} is not in MVP 4-gesture vocabulary 'signary_mvp_4' (allowed: G01..G04).",
+                status_code=422,
+            )
+        return {
+            "vocabulary_id": vocabulary_id,
+            "sign_id": sign_id,
+            "sign_language": lang,
+            "vocabulary_validated": False,
+            "spec_requires_two_hands": True,
+            "spec_requires_temporal": mvp_spec.temporal_required,
+            "spec_requires_orientation": True,
+            "spec_requires_body_context": False,
+        }
+
+    if vocabulary_id == "negative_idle":
+        if sign_id not in NEGATIVE_IDLE_CLASSES:
+            raise QualityError(
+                "invalid_vocabulary_reference",
+                f"sign_id {sign_id!r} is not in negative_idle classes {sorted(NEGATIVE_IDLE_CLASSES)}.",
+                status_code=422,
+            )
+        return {
+            "vocabulary_id": vocabulary_id,
+            "sign_id": sign_id,
+            "sign_language": lang,
+            "vocabulary_validated": False,
+            "spec_requires_two_hands": False,
+            "spec_requires_temporal": True,
+            "spec_requires_orientation": False,
+            "spec_requires_body_context": False,
+            "is_negative_idle": True,
+        }
+
     return {
         "vocabulary_id": "custom",
         "sign_id": sign_id,
@@ -171,6 +214,193 @@ def validate_vocabulary_reference(
         "spec_requires_temporal": True,
         "spec_requires_orientation": False,
         "spec_requires_body_context": False,
+    }
+
+
+def validate_video_container(
+    video_bytes: bytes | None = None,
+    *,
+    file_path: Path | None = None,
+    min_bytes: int = 32,
+) -> dict[str, Any]:
+    """Verify raw human video container readability & magic header before feature extraction."""
+    header: bytes
+    size_bytes: int
+    if file_path is not None:
+        if not file_path.exists() or not file_path.is_file():
+            raise QualityError("corrupt_or_missing_video", f"Video file not found: {file_path.name}", status_code=422)
+        size_bytes = file_path.stat().st_size
+        if size_bytes < min_bytes:
+            raise QualityError(
+                "corrupt_or_empty_video",
+                f"Video container {file_path.name} is empty or truncated ({size_bytes} bytes).",
+                status_code=422,
+            )
+        with open(file_path, "rb") as f:
+            header = f.read(64)
+    elif video_bytes is not None:
+        size_bytes = len(video_bytes)
+        if size_bytes < min_bytes:
+            raise QualityError(
+                "corrupt_or_empty_video",
+                f"Video payload is empty or truncated ({size_bytes} bytes).",
+                status_code=422,
+            )
+        header = video_bytes[:64]
+    else:
+        raise QualityError("corrupt_or_missing_video", "No video path or bytes supplied.", status_code=422)
+
+    container = None
+    if len(header) >= 12 and header[4:8] == b"ftyp":
+        container = "mp4_mov"
+    elif header.startswith(b"\x1a\x45\xdf\xa3"):
+        container = "webm_mkv"
+    elif len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"AVI ":
+        container = "avi"
+
+    if container is None:
+        raise QualityError(
+            "corrupt_video_container",
+            "Unrecognized or corrupt video container header (expected valid MP4/MOV, WebM/MKV, or AVI).",
+            status_code=422,
+        )
+    return {"valid": True, "container": container, "size_bytes": size_bytes}
+
+
+def validate_sequence_structure(
+    *,
+    frame_count: int,
+    sequence_type: str = "isolated",
+    segments: list[dict[str, Any]] | None = None,
+    pause_spans_ms: list[dict[str, Any]] | None = None,
+    transition_spans: list[dict[str, Any]] | None = None,
+    two_hand_interaction: str | None = None,
+    posture_spatial_tags: list[str] | None = None,
+) -> dict[str, Any]:
+    """Validate Mission 05 continuous boundaries, transitions, pauses, and spatial metadata."""
+    seq_t = (sequence_type or "isolated").strip().lower()
+    if seq_t not in SEQUENCE_TYPES:
+        raise QualityError(
+            "invalid_sequence_type",
+            f"sequence_type {sequence_type!r} must be one of {sorted(SEQUENCE_TYPES)}.",
+            status_code=422,
+        )
+
+    interaction = (two_hand_interaction or "none").strip().lower()
+    if interaction not in TWO_HAND_INTERACTIONS:
+        raise QualityError(
+            "invalid_two_hand_interaction",
+            f"two_hand_interaction {two_hand_interaction!r} must be one of {sorted(TWO_HAND_INTERACTIONS)}.",
+            status_code=422,
+        )
+
+    clean_tags: list[str] = []
+    for raw_tag in posture_spatial_tags or []:
+        t = str(raw_tag).strip().lower()
+        if t not in SPATIAL_ZONES:
+            raise QualityError(
+                "invalid_spatial_zone",
+                f"Spatial tag {raw_tag!r} must be one of {sorted(SPATIAL_ZONES)}.",
+                status_code=422,
+            )
+        if t not in clean_tags:
+            clean_tags.append(t)
+
+    norm_segments: list[dict[str, Any]] = []
+    prev_end = -1
+    for idx, seg in enumerate(segments or []):
+        try:
+            sf = int(seg["start_frame"])
+            ef = int(seg["end_frame"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise QualityError("invalid_segment_span", f"Segment {idx} requires integer start_frame/end_frame.", 422) from exc
+        if sf < 0 or ef >= frame_count or sf > ef:
+            raise QualityError(
+                "invalid_segment_span",
+                f"Segment {idx} frame span [{sf}, {ef}] out of bounds for frame_count={frame_count}.",
+                status_code=422,
+            )
+        if sf <= prev_end:
+            raise QualityError(
+                "overlapping_segment_span",
+                f"Segment {idx} start_frame={sf} overlaps prior segment ending at {prev_end}.",
+                status_code=422,
+            )
+        prev_end = ef
+        norm_segments.append(
+            {
+                "sign_id": str(seg.get("sign_id") or "unknown")[:64],
+                "start_frame": sf,
+                "end_frame": ef,
+                "is_repetition": bool(seg.get("is_repetition", False)),
+                "pause_before_ms": round(max(0.0, float(seg.get("pause_before_ms", 0.0))), 2),
+                "transition_before_ms": round(max(0.0, float(seg.get("transition_before_ms", 0.0))), 2),
+            }
+        )
+
+    norm_pauses: list[dict[str, float]] = []
+    for idx, p in enumerate(pause_spans_ms or []):
+        try:
+            s_ms = float(p["start_ms"])
+            e_ms = float(p["end_ms"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise QualityError("invalid_pause_span", f"Pause {idx} requires numeric start_ms/end_ms.", 422) from exc
+        if s_ms < 0.0 or e_ms <= s_ms:
+            raise QualityError("invalid_pause_span", f"Pause {idx} span [{s_ms}, {e_ms}] invalid.", 422)
+        norm_pauses.append({"start_ms": round(s_ms, 2), "end_ms": round(e_ms, 2)})
+
+    norm_transitions: list[dict[str, Any]] = []
+    for idx, tr in enumerate(transition_spans or []):
+        try:
+            sf = int(tr["start_frame"])
+            ef = int(tr["end_frame"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise QualityError("invalid_transition_span", f"Transition {idx} requires integer start_frame/end_frame.", 422) from exc
+        if sf < 0 or ef >= frame_count or sf > ef:
+            raise QualityError("invalid_transition_span", f"Transition {idx} frame span [{sf}, {ef}] invalid.", 422)
+        norm_transitions.append(
+            {
+                "from_sign": str(tr.get("from_sign") or "")[:64],
+                "to_sign": str(tr.get("to_sign") or "")[:64],
+                "start_frame": sf,
+                "end_frame": ef,
+            }
+        )
+
+    return {
+        "sequence_type": seq_t,
+        "segments": norm_segments,
+        "pause_spans_ms": norm_pauses,
+        "transition_spans": norm_transitions,
+        "two_hand_interaction": interaction,
+        "posture_spatial_tags": clean_tags,
+    }
+
+
+def detect_annotation_disagreement(
+    *,
+    annotator_sign_id: str | None,
+    verifier_sign_id: str | None,
+    annotator_span: tuple[int, int],
+    verifier_span: tuple[int, int],
+    boundary_tolerance_frames: int = 4,
+) -> dict[str, Any]:
+    """Compare independent human annotator and verifier labels/spans cleanly."""
+    label_mismatch = bool(annotator_sign_id and verifier_sign_id and annotator_sign_id != verifier_sign_id)
+    start_diff = abs(int(annotator_span[0]) - int(verifier_span[0]))
+    end_diff = abs(int(annotator_span[1]) - int(verifier_span[1]))
+    boundary_mismatch = (start_diff > boundary_tolerance_frames) or (end_diff > boundary_tolerance_frames)
+    disagreed = label_mismatch or boundary_mismatch
+    reasons: list[str] = []
+    if label_mismatch:
+        reasons.append(f"label_mismatch ({annotator_sign_id} != {verifier_sign_id})")
+    if boundary_mismatch:
+        reasons.append(f"boundary_shift (start_diff={start_diff}, end_diff={end_diff} > {boundary_tolerance_frames})")
+    return {
+        "disagreed": disagreed,
+        "label_mismatch": label_mismatch,
+        "boundary_mismatch": boundary_mismatch,
+        "reasons": reasons,
     }
 
 

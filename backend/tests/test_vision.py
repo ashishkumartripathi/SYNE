@@ -246,6 +246,21 @@ def test_boundary_separation_and_negative_ood_poses():
     assert not out_palm.rejected
     assert out_palm.gesture_id == "open_palm"
 
+    # 5. Slightly relaxed-thumb open palm separates cleanly from four_fingers with clear margin
+    relaxed_thumb_palm = make_hand_landmarks(
+        {"thumb": True, "index": True, "middle": True, "ring": True, "pinky": True},
+        spread=0.045,
+    )
+    relaxed_thumb_palm[4] = relaxed_thumb_palm[3] * 0.65 + relaxed_thumb_palm[4] * 0.35
+    out_relaxed_thumb = clf.predict(extract_landmark_features(relaxed_thumb_palm, handedness="Right"))
+    assert not out_relaxed_thumb.rejected
+    assert out_relaxed_thumb.gesture_id == "open_palm"
+
+    # 6. Out-of-bounds corrupted coordinates must raise LandmarkValidationError instead of silently classifying
+    oob = make_hand_landmarks({"thumb": True, "index": True, "middle": True, "ring": True, "pinky": True}) + 10.0
+    with pytest.raises(LandmarkValidationError):
+        extract_landmark_features(oob, handedness="Right")
+
 
 def test_landmark_core_classification_latency_regression_budget():
     import time

@@ -62,6 +62,10 @@ class DetectedHand:
             "bbox": box,
             "tooSmall": self.too_small,
             "landmarks": [[round(float(x), 4), round(float(y), 4)] for x, y, _z in self.landmarks],
+            "landmarks3d": [
+                [round(float(x), 4), round(float(y), 4), round(float(z), 4)]
+                for x, y, z in self.landmarks
+            ],
         }
 
 

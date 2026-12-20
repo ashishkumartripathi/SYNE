@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useOptionalAuth } from '../auth/AuthContext'
 import Logo from '../components/Logo'
 
 const LINKS = [
-  { href: '#problem', label: 'Problem' },
-  { href: '#solution', label: 'Solution' },
-  { href: '#how-it-works', label: 'How it works' },
-  { href: '#features', label: 'Features' },
-  { href: '#limitations', label: 'Limitations' },
+  { href: '#introduction', label: 'Introduction' },
+  { href: '#demo', label: 'Live demo' },
+  { href: '#vocabulary', label: 'Vocabulary' },
+  { href: '#accessibility-privacy', label: 'Accessibility & privacy' },
+  { href: '/docs/AI_MODEL_CARD.md', label: 'Docs' },
 ]
 
 export default function Nav() {
   const [scrolled, setScrolled] = useState(false)
   const [open, setOpen] = useState(false)
+  const auth = useOptionalAuth()
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12)
@@ -23,12 +25,14 @@ export default function Nav() {
 
   return (
     <header
-      className={`fixed inset-x-0 top-0 z-50 transition-all duration-500 ease-out ${
-        scrolled ? 'border-b border-line/80 bg-paper/85 backdrop-blur-md' : 'border-b border-transparent bg-transparent'
+      className={`fixed inset-x-0 top-0 z-50 transition-all duration-300 ease-out ${
+        scrolled
+          ? 'border-b border-line bg-[#FAF7F2]/95 shadow-sm backdrop-blur-md'
+          : 'border-b border-transparent bg-[#FAF7F2]/85 backdrop-blur-sm'
       }`}
     >
-      <nav className="container-page flex h-[68px] items-center justify-between gap-6" aria-label="Main">
-        <Link to="/" className="shrink-0" aria-label="Signary home">
+      <nav className="container-page flex h-[68px] items-center justify-between gap-6" aria-label="Main navigation">
+        <Link to="/" className="shrink-0" aria-label="Syne home">
           <Logo />
         </Link>
 
@@ -37,7 +41,7 @@ export default function Nav() {
             <li key={link.href}>
               <a
                 href={link.href}
-                className="text-[0.8125rem] font-medium text-ink-muted transition-colors hover:text-ink"
+                className="text-[0.84rem] font-medium text-ink-muted transition-colors hover:text-ink"
               >
                 {link.label}
               </a>
@@ -45,9 +49,21 @@ export default function Nav() {
           ))}
         </ul>
 
-        <div className="flex items-center gap-2">
-          <Link to="/app" className="btn-primary hidden !px-5 !py-2.5 text-[0.8125rem] sm:inline-flex">
-            Launch application
+        <div className="flex items-center gap-2.5">
+          <Link
+            to="/account"
+            className="btn-quiet hidden !px-3 !py-2 text-[0.82rem] md:inline-flex"
+          >
+            {auth?.isAuthenticated ? `Account (${auth.user?.displayName})` : 'Account'}
+          </Link>
+          <Link
+            to="/dataset"
+            className="btn-quiet hidden !px-3 !py-2 text-[0.82rem] md:inline-flex"
+          >
+            Evaluation & Dataset
+          </Link>
+          <Link to="/app" className="btn-accent hidden !px-5 !py-2.5 text-[0.82rem] sm:inline-flex">
+            Launch Sign Recognition
           </Link>
           <button
             type="button"
@@ -69,7 +85,7 @@ export default function Nav() {
       </nav>
 
       {open && (
-        <div id="mobile-nav" className="border-t border-line bg-paper/95 backdrop-blur-md lg:hidden">
+        <div id="mobile-nav" className="border-t border-line bg-surface lg:hidden">
           <ul className="container-page grid gap-1 py-4">
             {LINKS.map((link) => (
               <li key={link.href}>
@@ -82,9 +98,27 @@ export default function Nav() {
                 </a>
               </li>
             ))}
+            <li>
+              <Link
+                to="/account"
+                onClick={() => setOpen(false)}
+                className="block rounded-lg px-2 py-2.5 text-sm text-ink-soft hover:bg-paper-deep"
+              >
+                {auth?.isAuthenticated ? `Account (${auth.user?.displayName})` : 'Account / Sign in'}
+              </Link>
+            </li>
+            <li>
+              <Link
+                to="/dataset"
+                onClick={() => setOpen(false)}
+                className="block rounded-lg px-2 py-2.5 text-sm text-ink-soft hover:bg-paper-deep"
+              >
+                Evaluation & Dataset
+              </Link>
+            </li>
             <li className="pt-2">
-              <Link to="/app" className="btn-primary w-full" onClick={() => setOpen(false)}>
-                Launch application
+              <Link to="/app" className="btn-accent w-full" onClick={() => setOpen(false)}>
+                Launch Sign Recognition
               </Link>
             </li>
           </ul>

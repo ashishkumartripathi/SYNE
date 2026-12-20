@@ -11,7 +11,12 @@ from PIL import Image
 
 from app.vision.hand_detector import HandObservation
 from test_vision import make_hand_landmarks
-from training.evaluate_landmarks import compute_landmark_metrics, evaluate_consented_dataset
+from training.evaluate_landmarks import (
+    build_pending_human_evaluation_status,
+    check_participant_leakage,
+    compute_landmark_metrics,
+    evaluate_consented_dataset,
+)
 
 
 class _StubDetector:
@@ -151,3 +156,30 @@ def test_compute_landmark_metrics_tracks_sequence_instability():
     summary = compute_landmark_metrics(seq_records)
     assert summary["stability"]["rawConsecutiveAgreement"] == 0.8
     assert summary["stability"]["stabilizedLabelFlipRate"] == 1.0
+
+
+def test_evaluation_reports_confidence_distribution_leakage_guard_and_pending_status(tmp_path: Path):
+    summary = compute_landmark_metrics(
+        [
+            {"truth": "open_palm", "pred": "open_palm", "status": "recognized", "confidence": 0.91, "detect_ms": 5, "classify_ms": 1, "total_ms": 6, "subject_id": "p1"},
+            {"truth": "closed_fist", "pred": "closed_fist", "status": "recognized", "confidence": 0.82, "detect_ms": 5, "classify_ms": 1, "total_ms": 6, "subject_id": "p2"},
+            {"truth": "__unknown__", "pred": None, "status": "unknown", "confidence": 0.25, "detect_ms": 5, "classify_ms": 1, "total_ms": 6, "subject_id": "p2"},
+        ],
+        evaluation_type="synthetic_diagnostic",
+    )
+    assert summary["metrics"]["falseAcceptanceRate"] == 0.0
+    assert summary["metrics"]["falseRejectionRate"] == 0.0
+    assert summary["confidenceDistribution"]["count"] == 3
+    assert summary["confidenceDistribution"]["min"] == 0.25
+    assert summary["confidenceDistribution"]["max"] == 0.91
+
+    clean = check_participant_leakage([{"subject_id": "p1"}], [{"subject_id": "p2"}])
+    assert clean["leakageFree"] is True
+    leaked = check_participant_leakage([{"subject_id": "P1"}], [{"subject_id": "p1"}, {"subject_id": "p2"}])
+    assert leaked["leakageFree"] is False
+    assert leaked["sharedParticipantIds"] == ["p1"]
+
+    pending = build_pending_human_evaluation_status(tmp_path / "missing_human_dir")
+    assert pending["status"] == "pending_consented_human_dataset"
+    assert pending["humanCorpusAvailable"] is False
+    assert pending["reportedHumanMetrics"] is None

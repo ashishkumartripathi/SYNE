@@ -23,8 +23,19 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import Settings, load_settings
+from .auth import (
+    AccessTokenService,
+    Argon2PasswordHasher,
+    AuthService,
+    PostgresIdentityStore,
+    UnconfiguredEmailDeliveryProvider,
+)
+from .auth.email_provider import SmtpConfig, SmtpEmailDeliveryProvider
+from .auth.routes import router as auth_router
+from .auth.service import TooManyRequests
 from .dataset_routes import router as dataset_router
 from .errors import ApiError, NotFound
+from .privacy_audit import SecurityAuditLog
 from .logging_setup import configure_logging, current_request_id, get_logger, reset_request_id, set_request_id
 from .routes import router as api_router
 from .services import RecognitionService
@@ -50,7 +61,50 @@ def _error_response(status: int, code: str, message: str, request_id: str | None
     )
 
 
-def create_app(settings: Settings | None = None, service: RecognitionService | None = None) -> FastAPI:
+def _build_auth_service(settings: Settings, audit_log: SecurityAuditLog | None) -> tuple[AuthService, PostgresIdentityStore | None]:
+    import secrets
+
+    jwt_secret = settings.auth_jwt_secret.strip()
+    if len(jwt_secret.encode("utf-8")) < 32:
+        jwt_secret = secrets.token_urlsafe(48)
+
+    email_provider = UnconfiguredEmailDeliveryProvider()
+    if settings.email_provider == "smtp" and settings.smtp_host.strip() and settings.smtp_from.strip():
+        email_provider = SmtpEmailDeliveryProvider(
+            SmtpConfig(
+                host=settings.smtp_host.strip(),
+                port=settings.smtp_port,
+                from_address=settings.smtp_from.strip(),
+                username=settings.smtp_username.strip(),
+                password=settings.smtp_password,
+                use_starttls=settings.smtp_use_starttls,
+                use_ssl=settings.smtp_use_ssl,
+            )
+        )
+
+    store: PostgresIdentityStore | None = None
+    if settings.database_url.strip():
+        store = PostgresIdentityStore(settings.database_url.strip())
+        store.ensure_migrated()
+
+    svc = AuthService(
+        store=store,
+        token_service=AccessTokenService(jwt_secret, ttl_seconds=settings.auth_access_ttl_seconds),
+        password_hasher=Argon2PasswordHasher(),
+        email_provider=email_provider,
+        audit_log=audit_log,
+        refresh_ttl_seconds=settings.auth_refresh_ttl_seconds,
+        public_app_url=settings.public_app_url,
+        disable_rate_limits=settings.auth_disable_rate_limits,
+    )
+    return svc, store
+
+
+def create_app(
+    settings: Settings | None = None,
+    service: RecognitionService | None = None,
+    auth_service: AuthService | None = None,
+) -> FastAPI:
     """Build the ASGI app.
 
     ``service`` is injectable so tests can exercise routing, validation and error
@@ -64,7 +118,7 @@ def create_app(settings: Settings | None = None, service: RecognitionService | N
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         log.info(
-            "starting signary api",
+            "starting syne api",
             extra={"version": settings.version, "debug": settings.debug},
         )
         # Loading is synchronous and CPU/disk bound; it happens once, before the
@@ -75,14 +129,17 @@ def create_app(settings: Settings | None = None, service: RecognitionService | N
             yield
         finally:
             service.stop()
-            log.info("signary api stopped")
+            store = getattr(app.state, "identity_store", None)
+            if store is not None:
+                store.close()
+            log.info("syne api stopped")
 
     app = FastAPI(
-        title="Signary API",
+        title="Syne API",
         version=settings.version,
         description=(
-            "Static fingerspelling recognition over a closed, documented vocabulary. "
-            "Not a sign-language translator. See /api/v1/gestures for the supported set."
+            "Syne offline-first sign-language communication and recognition API. "
+            "See /api/v1/gestures for currently loaded gesture capabilities."
         ),
         lifespan=lifespan,
         docs_url="/api/docs",
@@ -91,6 +148,14 @@ def create_app(settings: Settings | None = None, service: RecognitionService | N
     )
     app.state.service = service
     app.state.settings = settings
+    audit_log = SecurityAuditLog(settings.data_dir)
+    if auth_service is not None:
+        app.state.auth_service = auth_service
+        app.state.identity_store = None
+    else:
+        built_auth, built_store = _build_auth_service(settings, audit_log)
+        app.state.auth_service = built_auth
+        app.state.identity_store = built_store
 
     # ---- middleware ------------------------------------------------------
     if settings.cors_origins:
@@ -98,8 +163,8 @@ def create_app(settings: Settings | None = None, service: RecognitionService | N
             CORSMiddleware,
             allow_origins=list(settings.cors_origins),
             allow_credentials=False,
-            allow_methods=["GET", "POST", "OPTIONS"],
-            allow_headers=["Content-Type", REQUEST_ID_HEADER, "Authorization"],
+            allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+            allow_headers=["Content-Type", REQUEST_ID_HEADER, "Authorization", "X-CSRF-Token"],
             expose_headers=[REQUEST_ID_HEADER, "X-Response-Time-Ms"],
             max_age=600,
         )
@@ -196,11 +261,27 @@ def create_app(settings: Settings | None = None, service: RecognitionService | N
     # ---- api -------------------------------------------------------------
     app.include_router(api_router, prefix=settings.api_prefix)
     app.include_router(dataset_router, prefix=settings.api_prefix)
+    app.include_router(auth_router, prefix=settings.api_prefix)
+
+    @app.exception_handler(TooManyRequests)
+    async def handle_rate_limit_error(request: Request, exc: TooManyRequests):
+        rid = getattr(request.state, "request_id", None)
+        return JSONResponse(
+            status_code=exc.status_code,
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+            content={
+                "error": {
+                    "code": exc.code,
+                    "message": exc.message,
+                    "requestId": rid,
+                }
+            },
+        )
 
     @app.get("/api", include_in_schema=False, tags=["meta"])
     def api_index() -> dict:
         return {
-            "name": "Signary API",
+            "name": "Syne API",
             "version": settings.version,
             "prefix": settings.api_prefix,
             "docs": "/api/docs",
@@ -257,9 +338,9 @@ def create_app(settings: Settings | None = None, service: RecognitionService | N
         index_file = static_dir / "index.html"
         resolved_root = static_dir.resolve()
 
-        @app.get("/{full_path:path}", include_in_schema=False)
+        @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
         def serve_spa(full_path: str):
-            if full_path.startswith(("api/", "api")):
+            if full_path.startswith(("api/", "api", "docs/")):
                 raise NotFound()
             if full_path:
                 # Path traversal guard: resolve first, then require containment.
@@ -276,7 +357,7 @@ def create_app(settings: Settings | None = None, service: RecognitionService | N
         @app.get("/", include_in_schema=False)
         def root_placeholder() -> dict:
             return {
-                "name": "Signary API",
+                "name": "Syne API",
                 "message": (
                     "API is running. The frontend build was not found at SIGNARY_STATIC_DIR. "
                     "Run 'npm run build' in frontend/ or use the Vite dev server on :5173."

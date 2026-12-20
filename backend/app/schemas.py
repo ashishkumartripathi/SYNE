@@ -43,9 +43,10 @@ class FrameRequest(BaseModel):
         float | None, Field(default=None, ge=0.0, le=0.99, alias="marginThreshold")
     ] = None
     engine: Annotated[
-        Literal["landmark_core", "landmark_ml", "asl_cnn"] | None,
+        Literal["landmark_core", "landmark_ml", "landmark_mvp4", "asl_cnn"] | None,
         Field(default=None, description="Optional recognition engine override."),
     ] = None
+    mirrored: bool = False
 
 
 class ImageUrlRequest(BaseModel):
@@ -56,7 +57,7 @@ class ImageUrlRequest(BaseModel):
     image_base64: Annotated[str, Field(min_length=32, alias="imageBase64")]
     include_preview: Annotated[bool, Field(default=False, alias="includePreview")] = False
     engine: Annotated[
-        Literal["landmark_core", "landmark_ml", "asl_cnn"] | None,
+        Literal["landmark_core", "landmark_ml", "landmark_mvp4", "asl_cnn"] | None,
         Field(default=None, description="Optional recognition engine override."),
     ] = None
 
@@ -96,9 +97,10 @@ class SequenceRequest(BaseModel):
         float | None, Field(default=None, ge=0.0, le=0.99, alias="marginThreshold")
     ] = None
     engine: Annotated[
-        Literal["landmark_temporal"] | None,
-        Field(default="landmark_temporal", description="Versioned temporal engine selector."),
+        Literal["landmark_temporal", "landmark_mvp4"] | None,
+        Field(default="landmark_temporal", description="Versioned temporal/MVP4 engine selector."),
     ] = "landmark_temporal"
+    mirrored: bool = False
 
 
 class ErrorBody(BaseModel):

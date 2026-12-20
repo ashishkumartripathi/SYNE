@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_TEMPORAL_COMMIT_CONFIG,
   advanceTemporal,
+  confirmTemporalCandidate,
   initialTemporalCommitState,
 } from './temporalCommitter'
 import type { GestureRef } from './types'
@@ -92,14 +93,59 @@ describe('temporal sequence committer', () => {
     expect(res.state.interruptionReason).toBe('non_monotonic_timestamp')
   })
 
-  it('tracks insufficient window as collecting phase without false failure', () => {
+  it('tracks insufficient window as collecting phase and exposes full temporal lifecycle states', () => {
     const res = advanceTemporal(initialTemporalCommitState, {
       status: 'uncertain',
       gesture: null,
       timestampMs: 100,
       rejectionReason: 'insufficient_temporal_window',
+      hasMotionSpan: false,
     })
     expect(res.committed).toBeNull()
     expect(res.state.phase).toBe('collecting')
+    expect(res.state.lifecycleState).toBe('sequence_accumulating')
+
+    const mot = advanceTemporal(res.state, {
+      status: 'uncertain',
+      gesture: null,
+      timestampMs: 160,
+      rejectionReason: 'insufficient_temporal_window',
+      hasMotionSpan: true,
+    })
+    expect(mot.state.lifecycleState).toBe('motion_detected')
+
+    const awaitCls = advanceTemporal(mot.state, {
+      status: 'unknown',
+      gesture: null,
+      timestampMs: 220,
+      rejectionReason: 'temporal_model_untrained',
+      sequenceComplete: true,
+      predictionCategory: 'motion_awaiting_validation',
+    })
+    expect(awaitCls.state.lifecycleState).toBe('awaiting_classification')
+
+    const ambig = advanceTemporal(awaitCls.state, {
+      status: 'uncertain',
+      gesture: null,
+      timestampMs: 280,
+      rejectionReason: 'ambiguous_margin',
+    })
+    expect(ambig.state.lifecycleState).toBe('ambiguous')
+
+    const rej = advanceTemporal(ambig.state, {
+      status: 'unknown',
+      gesture: null,
+      timestampMs: 340,
+      rejectionReason: 'low_confidence',
+    })
+    expect(rej.state.lifecycleState).toBe('rejected')
+
+    const cand = advanceTemporal(rej.state, {
+      status: 'recognized',
+      gesture: sign('more', 'MORE'),
+      timestampMs: 400,
+    })
+    expect(cand.state.lifecycleState).toBe('candidate_recognized')
+    expect(confirmTemporalCandidate(cand.state).lifecycleState).toBe('confirmed')
   })
 })

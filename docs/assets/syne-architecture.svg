@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 440" width="1160" height="440" role="img" aria-label="SYNE System Architecture Diagram">
+  <rect width="1160" height="440" rx="16" fill="#F6F4EF" stroke="#E2DCD1" stroke-width="1.5"/>
+  <text x="36" y="38" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" letter-spacing="1.8" fill="#1F4B43">SYNE SYSTEM ARCHITECTURE (VERIFIED IMPLEMENTATION)</text>
+
+  <!-- Client Column: Web & Desktop -->
+  <g transform="translate(36, 60)">
+    <rect width="344" height="320" rx="14" fill="#FFFFFF" stroke="#E2DCD1" stroke-width="1.5"/>
+    <rect width="344" height="36" rx="14" fill="#1F4B43"/>
+    <rect y="22" width="344" height="14" fill="#1F4B43"/>
+    <text x="18" y="23" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="600" fill="#F6F4EF">WEB &amp; WINDOWS DESKTOP (frontend/)</text>
+
+    <rect x="16" y="52" width="312" height="58" rx="8" fill="#EFEBE3" stroke="#E2DCD1"/>
+    <text x="28" y="74" font-family="'Inter', sans-serif" font-size="13" font-weight="700" fill="#121417">React 18 + TypeScript + Tauri Shell</text>
+    <text x="28" y="94" font-family="'Inter', sans-serif" font-size="11.5" fill="#33383F">Recognition Studio (/app) · Dataset Studio (/dataset)</text>
+
+    <rect x="16" y="122" width="312" height="68" rx="8" fill="#F6F4EF" stroke="#E2DCD1"/>
+    <text x="28" y="144" font-family="'Inter', sans-serif" font-size="13" font-weight="700" fill="#121417">On-Device Offline WASM Runtime</text>
+    <text x="28" y="162" font-family="'Inter', sans-serif" font-size="11.5" fill="#33383F">@mediapipe/tasks-vision + hand/pose/face .task</text>
+    <text x="28" y="178" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#1F4B43">Zero backend required for core recognition</text>
+
+    <rect x="16" y="202" width="312" height="50" rx="8" fill="#F6F4EF" stroke="#E2DCD1"/>
+    <text x="28" y="222" font-family="'Inter', sans-serif" font-size="12.5" font-weight="700" fill="#121417">Three.js 3D Presenter &amp; Web Speech</text>
+    <text x="28" y="240" font-family="'Inter', sans-serif" font-size="11.5" fill="#33383F">Michelle / Liam GLB · SVG WebGL fallback</text>
+
+    <rect x="16" y="264" width="312" height="42" rx="8" fill="#FFFFFF" stroke="#D9542B"/>
+    <text x="28" y="289" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#D9542B">WebCrypto AES-GCM Vault (My Gestures)</text>
+  </g>
+
+  <!-- Client Column: Native Android -->
+  <g transform="translate(408, 60)">
+    <rect width="344" height="320" rx="14" fill="#FFFFFF" stroke="#E2DCD1" stroke-width="1.5"/>
+    <rect width="344" height="36" rx="14" fill="#1F4B43"/>
+    <rect y="22" width="344" height="14" fill="#1F4B43"/>
+    <text x="18" y="23" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="600" fill="#F6F4EF">NATIVE ANDROID (android/)</text>
+
+    <rect x="16" y="52" width="312" height="58" rx="8" fill="#EFEBE3" stroke="#E2DCD1"/>
+    <text x="28" y="74" font-family="'Inter', sans-serif" font-size="13" font-weight="700" fill="#121417">Kotlin + Jetpack Compose (0 WebViews)</text>
+    <text x="28" y="94" font-family="'Inter', sans-serif" font-size="11.5" fill="#33383F">Recognize · Shortcuts · Libraries · Settings</text>
+
+    <rect x="16" y="122" width="312" height="68" rx="8" fill="#F6F4EF" stroke="#E2DCD1"/>
+    <text x="28" y="144" font-family="'Inter', sans-serif" font-size="13" font-weight="700" fill="#121417">CameraX + MediaPipe Tasks Vision</text>
+    <text x="28" y="162" font-family="'Inter', sans-serif" font-size="11.5" fill="#33383F">Bundled hand, pose_lite &amp; face .task assets</text>
+    <text x="28" y="178" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#1F4B43">Verified offline in Airplane Mode (emulator)</text>
+
+    <rect x="16" y="202" width="312" height="50" rx="8" fill="#F6F4EF" stroke="#E2DCD1"/>
+    <text x="28" y="222" font-family="'Inter', sans-serif" font-size="12.5" font-weight="700" fill="#121417">ASL / ISL Language Library Manager</text>
+    <text x="28" y="240" font-family="'Inter', sans-serif" font-size="11.5" fill="#33383F">DataStore persistence · SHA-256 verification</text>
+
+    <rect x="16" y="264" width="312" height="42" rx="8" fill="#FFFFFF" stroke="#D9542B"/>
+    <text x="28" y="289" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#D9542B">AndroidKeyStore AES-256-GCM Shortcuts</text>
+  </g>
+
+  <!-- Backend Column: Optional FastAPI & Dataset Governance -->
+  <g transform="translate(780, 60)">
+    <rect width="344" height="320" rx="14" fill="#FFFFFF" stroke="#E2DCD1" stroke-width="1.5"/>
+    <rect width="344" height="36" rx="14" fill="#D9542B"/>
+    <rect y="22" width="344" height="14" fill="#D9542B"/>
+    <text x="18" y="23" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="600" fill="#FFFFFF">PYTHON BACKEND &amp; STUDIO (backend/)</text>
+
+    <rect x="16" y="52" width="312" height="58" rx="8" fill="#EFEBE3" stroke="#E2DCD1"/>
+    <text x="28" y="74" font-family="'Inter', sans-serif" font-size="13" font-weight="700" fill="#121417">FastAPI + Uvicorn (/api/v1/*)</text>
+    <text x="28" y="94" font-family="'Inter', sans-serif" font-size="11.5" fill="#33383F">/health · /gestures · /model · /predict/*</text>
+
+    <rect x="16" y="122" width="312" height="68" rx="8" fill="#F6F4EF" stroke="#E2DCD1"/>
+    <text x="28" y="144" font-family="'Inter', sans-serif" font-size="13" font-weight="700" fill="#121417">Dataset &amp; Provenance Governance</text>
+    <text x="28" y="162" font-family="'Inter', sans-serif" font-size="11.5" fill="#33383F">8-Clause ConsentLedger · ProvenanceStore</text>
+    <text x="28" y="178" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#D9542B">Disabled by default (ENABLE_DATA_CAPTURE=false)</text>
+
+    <rect x="16" y="202" width="312" height="50" rx="8" fill="#F6F4EF" stroke="#E2DCD1"/>
+    <text x="28" y="222" font-family="'Inter', sans-serif" font-size="12.5" font-weight="700" fill="#121417">Training &amp; Model Registry (K: Drive)</text>
+    <text x="28" y="240" font-family="'Inter', sans-serif" font-size="11.5" fill="#33383F">syne.holistic_48d v1.1.0 · Signer-disjoint splits</text>
+
+    <rect x="16" y="264" width="312" height="42" rx="8" fill="#FFFFFF" stroke="#1F4B43"/>
+    <text x="28" y="289" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#1F4B43">Static Dist &amp; /docs Confidentiality Guard</text>
+  </g>
+
+  <text x="36" y="414" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" fill="#6B7076">Optional backend sync/auth (/api/v1/auth/*) uses PostgreSQL migrations when configured; core recognition remains 100% local.</text>
+</svg>

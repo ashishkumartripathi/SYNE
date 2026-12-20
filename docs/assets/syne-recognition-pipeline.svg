@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 320" width="1160" height="320" role="img" aria-label="SYNE Recognition Pipeline Diagram">
+  <rect width="1160" height="320" rx="16" fill="#F6F4EF" stroke="#E2DCD1" stroke-width="1.5"/>
+  <text x="36" y="40" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" letter-spacing="1.8" fill="#1F4B43">VERIFIED RECOGNITION PIPELINE (IN-MEMORY · ZERO FRAME RETENTION)</text>
+
+  <!-- Step 1 -->
+  <g transform="translate(36, 68)">
+    <rect width="166" height="184" rx="12" fill="#FFFFFF" stroke="#E2DCD1" stroke-width="1.4"/>
+    <rect width="166" height="6" rx="3" fill="#1F4B43"/>
+    <text x="16" y="34" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" font-weight="600" fill="#D9542B">01 · INPUT</text>
+    <text x="16" y="60" font-family="'Inter', sans-serif" font-size="15" font-weight="700" fill="#121417">Camera / Image</text>
+    <text x="16" y="84" font-family="'Inter', sans-serif" font-size="12" fill="#33383F">WebRTC Camera</text>
+    <text x="16" y="102" font-family="'Inter', sans-serif" font-size="12" fill="#33383F">Android CameraX</text>
+    <text x="16" y="120" font-family="'Inter', sans-serif" font-size="12" fill="#33383F">Static Upload*</text>
+    <text x="16" y="162" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9.5" fill="#6B7076">*Blocked on temporal</text>
+  </g>
+
+  <path d="M 206 160 L 228 160" stroke="#1F4B43" stroke-width="2" marker-end="none"/>
+  <polygon points="226,155 235,160 226,165" fill="#1F4B43"/>
+
+  <!-- Step 2 -->
+  <g transform="translate(238, 68)">
+    <rect width="176" height="184" rx="12" fill="#FFFFFF" stroke="#E2DCD1" stroke-width="1.4"/>
+    <rect width="176" height="6" rx="3" fill="#1F4B43"/>
+    <text x="16" y="34" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" font-weight="600" fill="#D9542B">02 · DETECTION</text>
+    <text x="16" y="60" font-family="'Inter', sans-serif" font-size="15" font-weight="700" fill="#121417">MediaPipe Vision</text>
+    <text x="16" y="84" font-family="'Inter', sans-serif" font-size="12" fill="#33383F">21-pt Hand Landmarks</text>
+    <text x="16" y="102" font-family="'Inter', sans-serif" font-size="12" fill="#33383F">Upper-Body Pose</text>
+    <text x="16" y="120" font-family="'Inter', sans-serif" font-size="12" fill="#33383F">Facial NMS Cues</text>
+    <text x="16" y="162" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9.5" fill="#6B7076">Offline WASM / .task</text>
+  </g>
+
+  <path d="M 418 160 L 440 160" stroke="#1F4B43" stroke-width="2"/>
+  <polygon points="438,155 447,160 438,165" fill="#1F4B43"/>
+
+  <!-- Step 3 -->
+  <g transform="translate(450, 68)">
+    <rect width="186" height="184" rx="12" fill="#FFFFFF" stroke="#E2DCD1" stroke-width="1.4"/>
+    <rect width="186" height="6" rx="3" fill="#1F4B43"/>
+    <text x="16" y="34" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" font-weight="600" fill="#D9542B">03 · NORMALIZATION</text>
+    <text x="16" y="60" font-family="'Inter', sans-serif" font-size="15" font-weight="700" fill="#121417">Anatomical Features</text>
+    <text x="16" y="84" font-family="'Inter', sans-serif" font-size="12" fill="#33383F">Wrist-centered, palm-</text>
+    <text x="16" y="102" font-family="'Inter', sans-serif" font-size="12" fill="#33383F">scaled 79D static or</text>
+    <text x="16" y="120" font-family="'Inter', sans-serif" font-size="12" fill="#33383F">24×48D temporal tensor</text>
+    <text x="16" y="162" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9.5" fill="#6B7076">Rejects collapsed hands</text>
+  </g>
+
+  <path d="M 640 160 L 662 160" stroke="#1F4B43" stroke-width="2"/>
+  <polygon points="660,155 669,160 660,165" fill="#1F4B43"/>
+
+  <!-- Step 4 -->
+  <g transform="translate(672, 68)">
+    <rect width="202" height="184" rx="12" fill="#FFFFFF" stroke="#E2DCD1" stroke-width="1.4"/>
+    <rect width="202" height="6" rx="3" fill="#D9542B"/>
+    <text x="16" y="34" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" font-weight="600" fill="#D9542B">04 · DECISION &amp; GATES</text>
+    <text x="16" y="60" font-family="'Inter', sans-serif" font-size="15" font-weight="700" fill="#121417">Classifier &amp; Uncertainty</text>
+    <text x="16" y="84" font-family="'Inter', sans-serif" font-size="12" fill="#33383F">12 Static Core Rules</text>
+    <text x="16" y="102" font-family="'Inter', sans-serif" font-size="12" fill="#33383F">G01–G04 Two-Hand MVP</text>
+    <text x="16" y="120" font-family="'Inter', sans-serif" font-size="12" fill="#33383F">Prob-space Margin Gate</text>
+    <text x="16" y="162" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9.5" fill="#6B7076">top_raw &gt;= 0.72 floor</text>
+  </g>
+
+  <path d="M 878 160 L 900 160" stroke="#1F4B43" stroke-width="2"/>
+  <polygon points="898,155 907,160 898,165" fill="#1F4B43"/>
+
+  <!-- Step 5 -->
+  <g transform="translate(910, 68)">
+    <rect width="214" height="184" rx="12" fill="#1F4B43"/>
+    <text x="16" y="34" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" font-weight="600" fill="#F6F4EF" opacity="0.85">05 · HUMAN OUTPUT</text>
+    <text x="16" y="60" font-family="'Inter', sans-serif" font-size="15" font-weight="700" fill="#FFFFFF">Confirm &amp; Communicate</text>
+    <text x="16" y="86" font-family="'Inter', sans-serif" font-size="12" fill="#EFEBE3">1.6s Static Dwell /</text>
+    <text x="16" y="104" font-family="'Inter', sans-serif" font-size="12" fill="#EFEBE3">Human Confirmation Card</text>
+    <text x="16" y="122" font-family="'Inter', sans-serif" font-size="12" fill="#EFEBE3">Editable Transcript + TTS</text>
+    <text x="16" y="162" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9.5" fill="#D9542B">Never auto-speaks unconfirmed</text>
+  </g>
+
+  <text x="36" y="292" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" fill="#6B7076">Experimental `landmark_temporal` pipeline stays fail-closed (usable: false) until consented multi-signer human evaluation passes.</text>
+</svg>

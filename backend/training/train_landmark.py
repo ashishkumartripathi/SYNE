@@ -188,8 +188,10 @@ def train_landmark_model(
     test_metrics["split_strategy"] = splits["strategy"]
 
     validated = bool(test_metrics["macro_f1"] >= min_test_f1)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    model_id = f"signary-landmark-ml-{dataset_id}-{stamp}"
+    model_id, version_tag = registry.allocate_unique_model_id(
+        f"signary-landmark-ml-{dataset_id}",
+        family_dir=settings.model_dir / "landmark_ml",
+    )
 
     out_dir = settings.model_dir / "landmark_ml" / model_id
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -200,7 +202,7 @@ def train_landmark_model(
                 "pipeline": best_pipeline,
                 "classes": list(best_pipeline.classes_),
                 "algorithm": best_name,
-                "version": stamp,
+                "version": version_tag,
             },
             f,
         )
@@ -230,7 +232,7 @@ def train_landmark_model(
     artifact_rel = str(artifact_abs.relative_to(settings.model_dir)).replace("\\", "/")
     entry = registry.register_landmark_ml(
         model_id=model_id,
-        version=stamp,
+        version=version_tag,
         dataset_version=f"{dataset_id}:{len(records)}",
         classes=classes,
         metrics=test_metrics,

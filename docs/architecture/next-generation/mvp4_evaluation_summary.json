@@ -1,0 +1,564 @@
+{
+  "generatedAt": "2026-12-06T06:50:22.952632+00:00",
+  "vocabularyScope": [
+    "G01",
+    "G02",
+    "G03",
+    "G04"
+  ],
+  "categories": {
+    "1_syntheticPerturbationSuite": {
+      "disclaimer": "Synthetic perturbation checks verify geometric/temporal logic ONLY; not real-world human accuracy.",
+      "modelMetadata": {
+        "engineId": "signary-landmark_mvp4",
+        "recogniserVersion": "1.0.0",
+        "aspectRatio": "4:3",
+        "participantId": "synthetic",
+        "sessionId": "synthetic_suite"
+      },
+      "totalTrials": 32,
+      "confusionMatrix": {
+        "labels": [
+          "G01",
+          "G02",
+          "G03",
+          "G04",
+          "REJECTED"
+        ],
+        "matrix": [
+          [
+            6,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            3,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            3,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            4,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            16
+          ]
+        ]
+      },
+      "perGesture": {
+        "G01": {
+          "gestureId": "G01",
+          "totalAttempts": 32,
+          "positiveAttempts": 6,
+          "negativeAttempts": 26,
+          "truePositives": 6,
+          "falsePositives": 0,
+          "falseNegatives": 0,
+          "trueNegatives": 26,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1Score": 1.0,
+          "rejectionRate": 0.5,
+          "falseAcceptanceRate": 0.0,
+          "avgLatencyMs": 35.005,
+          "p50LatencyMs": 26.47,
+          "p95LatencyMs": 77.497,
+          "failureBreakdown": {}
+        },
+        "G02": {
+          "gestureId": "G02",
+          "totalAttempts": 32,
+          "positiveAttempts": 3,
+          "negativeAttempts": 29,
+          "truePositives": 3,
+          "falsePositives": 0,
+          "falseNegatives": 0,
+          "trueNegatives": 29,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1Score": 1.0,
+          "rejectionRate": 0.5,
+          "falseAcceptanceRate": 0.0,
+          "avgLatencyMs": 35.005,
+          "p50LatencyMs": 26.47,
+          "p95LatencyMs": 77.497,
+          "failureBreakdown": {}
+        },
+        "G03": {
+          "gestureId": "G03",
+          "totalAttempts": 32,
+          "positiveAttempts": 3,
+          "negativeAttempts": 29,
+          "truePositives": 3,
+          "falsePositives": 0,
+          "falseNegatives": 0,
+          "trueNegatives": 29,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1Score": 1.0,
+          "rejectionRate": 0.5,
+          "falseAcceptanceRate": 0.0,
+          "avgLatencyMs": 35.005,
+          "p50LatencyMs": 26.47,
+          "p95LatencyMs": 77.497,
+          "failureBreakdown": {}
+        },
+        "G04": {
+          "gestureId": "G04",
+          "totalAttempts": 32,
+          "positiveAttempts": 4,
+          "negativeAttempts": 28,
+          "truePositives": 4,
+          "falsePositives": 0,
+          "falseNegatives": 0,
+          "trueNegatives": 28,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1Score": 1.0,
+          "rejectionRate": 0.5,
+          "falseAcceptanceRate": 0.0,
+          "avgLatencyMs": 35.005,
+          "p50LatencyMs": 26.47,
+          "p95LatencyMs": 77.497,
+          "failureBreakdown": {}
+        }
+      },
+      "trials": [
+        {
+          "case": "g01_slow_280ms",
+          "expected": "G01",
+          "predicted": "G01",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.7349,
+          "latency_ms": 54.178
+        },
+        {
+          "case": "g01_normal_160ms",
+          "expected": "G01",
+          "predicted": "G01",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.9724,
+          "latency_ms": 77.444
+        },
+        {
+          "case": "g01_fast_100ms",
+          "expected": "G01",
+          "predicted": "G01",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.9717,
+          "latency_ms": 81.518
+        },
+        {
+          "case": "g01_single_frame_occlusion",
+          "expected": "G01",
+          "predicted": "G01",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.9724,
+          "latency_ms": 75.802
+        },
+        {
+          "case": "g01_two_frame_occlusion",
+          "expected": "G01",
+          "predicted": "G01",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.9724,
+          "latency_ms": 73.445
+        },
+        {
+          "case": "g01_leave_and_reenter",
+          "expected": "G01",
+          "predicted": "G01",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.9724,
+          "latency_ms": 77.562
+        },
+        {
+          "case": "g01_neg_single_still_frame",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "fingers_not_flexed",
+          "confidence": 0.0125,
+          "latency_ms": 14.25
+        },
+        {
+          "case": "g01_neg_static_touching",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "insufficient_clapping_oscillation",
+          "confidence": 0.0127,
+          "latency_ms": 73.778
+        },
+        {
+          "case": "g01_neg_oscillating_fists",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "thumbs_not_pointing_upward",
+          "confidence": 0.0105,
+          "latency_ms": 70.045
+        },
+        {
+          "case": "g01_neg_approach_only",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "requires_repeated_clap_cycles",
+          "confidence": 0.0307,
+          "latency_ms": 70.904
+        },
+        {
+          "case": "g01_neg_random_vertical_wave",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "triangle_apex_or_base_open",
+          "confidence": 0.021,
+          "latency_ms": 71.704
+        },
+        {
+          "case": "g02_crossed_standard",
+          "expected": "G02",
+          "predicted": "G02",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.9728,
+          "latency_ms": 14.174
+        },
+        {
+          "case": "g02_crossed_mirrored",
+          "expected": "G02",
+          "predicted": "G02",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.9728,
+          "latency_ms": 11.098
+        },
+        {
+          "case": "g02_crossed_angle_scaled",
+          "expected": "G02",
+          "predicted": "G02",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.9729,
+          "latency_ms": 13.881
+        },
+        {
+          "case": "g02_neg_uncrossed_parallel",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "index_fingers_not_crossed",
+          "confidence": 0.0105,
+          "latency_ms": 12.108
+        },
+        {
+          "case": "g02_neg_fingertip_touch_only",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "index_fingers_not_crossed",
+          "confidence": 0.0175,
+          "latency_ms": 13.534
+        },
+        {
+          "case": "g02_neg_single_hand",
+          "expected": null,
+          "predicted": null,
+          "status": "uncertain",
+          "rejection_reason": "single_hand_only",
+          "confidence": 0.0,
+          "latency_ms": 0.131
+        },
+        {
+          "case": "g03_thumbs_scale_0.65",
+          "expected": "G03",
+          "predicted": "G03",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.973,
+          "latency_ms": 12.961
+        },
+        {
+          "case": "g03_thumbs_scale_1.0",
+          "expected": "G03",
+          "predicted": "G03",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.973,
+          "latency_ms": 10.423
+        },
+        {
+          "case": "g03_thumbs_scale_1.25",
+          "expected": "G03",
+          "predicted": "G03",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.973,
+          "latency_ms": 16.346
+        },
+        {
+          "case": "g03_neg_one_thumb_one_fist",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "thumbs_not_pointing_upward",
+          "confidence": 0.0252,
+          "latency_ms": 16.386
+        },
+        {
+          "case": "g03_neg_two_closed_fists",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "thumbs_not_pointing_upward",
+          "confidence": 0.0106,
+          "latency_ms": 17.231
+        },
+        {
+          "case": "g03_neg_single_thumb",
+          "expected": null,
+          "predicted": null,
+          "status": "uncertain",
+          "rejection_reason": "single_hand_only",
+          "confidence": 0.0,
+          "latency_ms": 0.283
+        },
+        {
+          "case": "g03_neg_one_thumb_one_open",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "fingers_not_flexed",
+          "confidence": 0.0302,
+          "latency_ms": 15.624
+        },
+        {
+          "case": "g03_neg_thumbs_down",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "thumbs_not_pointing_upward",
+          "confidence": 0.0168,
+          "latency_ms": 15.389
+        },
+        {
+          "case": "g04_triangle_scale_0.75",
+          "expected": "G04",
+          "predicted": "G04",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.9729,
+          "latency_ms": 32.16
+        },
+        {
+          "case": "g04_triangle_scale_1.0",
+          "expected": "G04",
+          "predicted": "G04",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.9729,
+          "latency_ms": 29.622
+        },
+        {
+          "case": "g04_triangle_scale_1.2",
+          "expected": "G04",
+          "predicted": "G04",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.9729,
+          "latency_ms": 28.679
+        },
+        {
+          "case": "g04_triangle_tilted_18deg",
+          "expected": "G04",
+          "predicted": "G04",
+          "status": "recognized",
+          "rejection_reason": null,
+          "confidence": 0.9728,
+          "latency_ms": 33.469
+        },
+        {
+          "case": "g04_neg_incomplete_open",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "triangle_apex_or_base_open",
+          "confidence": 0.012,
+          "latency_ms": 30.181
+        },
+        {
+          "case": "g04_neg_open_parallel_palms",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "triangle_apex_or_base_open",
+          "confidence": 0.0211,
+          "latency_ms": 31.6
+        },
+        {
+          "case": "g04_neg_inverted",
+          "expected": null,
+          "predicted": null,
+          "status": "unknown",
+          "rejection_reason": "hands_not_forming_triangle",
+          "confidence": 0.0535,
+          "latency_ms": 24.261
+        }
+      ]
+    },
+    "2_ownerReferencePhotosMediaPipe": {
+      "note": "Real MediaPipe HandDetector + MvpFourGestureAdapter execution on supplied owner reference photos. Clapping.jpeg single still image must reject.",
+      "results": [
+        {
+          "file": "Clapping.jpeg",
+          "present": true,
+          "expected": "G01_static_still_rejected_expected",
+          "status": "uncertain",
+          "predictedId": null,
+          "confidence": 0.0,
+          "margin": 0.0,
+          "handCount": 1,
+          "handedness": [
+            "Left"
+          ],
+          "rejectionReason": "single_hand_only",
+          "timingMs": {
+            "detect": 217.4,
+            "classify": 1.91,
+            "total": 219.33
+          },
+          "modelVersion": "1.0.0"
+        },
+        {
+          "file": "Good Luck.jpeg",
+          "present": true,
+          "expected": "G02",
+          "status": "recognized",
+          "predictedId": "G02",
+          "confidence": 0.9724,
+          "margin": 0.9716,
+          "handCount": 2,
+          "handedness": [
+            "Left",
+            "Right"
+          ],
+          "rejectionReason": null,
+          "timingMs": {
+            "detect": 313.64,
+            "classify": 18.98,
+            "total": 332.64
+          },
+          "modelVersion": "1.0.0"
+        },
+        {
+          "file": "Good.jpeg",
+          "present": true,
+          "expected": "G03",
+          "status": "recognized",
+          "predictedId": "G03",
+          "confidence": 0.973,
+          "margin": 0.9728,
+          "handCount": 2,
+          "handedness": [
+            "Left",
+            "Right"
+          ],
+          "rejectionReason": null,
+          "timingMs": {
+            "detect": 269.26,
+            "classify": 14.63,
+            "total": 283.9
+          },
+          "modelVersion": "1.0.0"
+        },
+        {
+          "file": "Triangle.jpeg",
+          "present": true,
+          "expected": "G04",
+          "status": "recognized",
+          "predictedId": "G04",
+          "confidence": 0.9728,
+          "margin": 0.9726,
+          "handCount": 2,
+          "handedness": [
+            "Right",
+            "Left"
+          ],
+          "rejectionReason": null,
+          "timingMs": {
+            "detect": 217.37,
+            "classify": 14.64,
+            "total": 232.02
+          },
+          "modelVersion": "1.0.0"
+        }
+      ]
+    },
+    "3_liveHostWebcamPipelineCheck": {
+      "cameraAccessible": true,
+      "hardwareNote": "Host Integrated Camera opened cleanly during autonomous run (unoccupied room scene without human signer performing signs).",
+      "resolution": [
+        640,
+        480
+      ],
+      "mirrored": false,
+      "lighting": "ambient_indoor",
+      "sessionId": "eval_webcam_m03",
+      "framesCaptured": 5,
+      "handCountsPerFrame": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "statusesObserved": [
+        "no_hand",
+        "no_hand",
+        "no_hand",
+        "no_hand",
+        "no_hand"
+      ],
+      "avgEndToEndMs": 99.39,
+      "latenciesMs": [
+        32.92,
+        116.86,
+        134.77,
+        94.11,
+        118.28
+      ]
+    },
+    "4_humanParticipantValidation": {
+      "status": "PENDING",
+      "participantsEvaluated": 0,
+      "protocolPath": "docs/architecture/next-generation/HUMAN_VALIDATION_PROTOCOL_MVP4.md",
+      "note": "Human signing trials across >=5 participants remain pending human session availability. Zero fabricated numbers."
+    }
+  }
+}

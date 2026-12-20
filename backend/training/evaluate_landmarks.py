@@ -12,12 +12,40 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import statistics
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+EVALUATION_TIERS = frozenset(
+    {
+        "synthetic_diagnostic",
+        "development_set",
+        "validation_set",
+        "held_out_human_evaluation",
+        "real_human_recorded",
+        "external_evaluation",
+    }
+)
+
+
+def _wilson_ci(successes: int, total: int, z: float = 1.96) -> dict[str, Any] | None:
+    """Return 95% Wilson score confidence interval only when sample size >= 10."""
+    if total < 10:
+        return None
+    p = successes / total
+    denom = 1.0 + (z * z) / total
+    center = (p + (z * z) / (2.0 * total)) / denom
+    half = (z * math.sqrt((p * (1.0 - p) + (z * z) / (4.0 * total)) / total)) / denom
+    return {
+        "low": round(max(0.0, center - half), 4),
+        "high": round(min(1.0, center + half), 4),
+        "n": total,
+        "confidenceLevel": 0.95,
+    }
 
 import numpy as np
 from PIL import Image
@@ -187,28 +215,103 @@ def compute_landmark_metrics(
     oov_false_accepts = sum(
         1 for r in oov_records if r["status"] == "recognized" and r["pred"] is not None
     )
+    confidences = [
+        float(r["confidence"])
+        for r in records
+        if r.get("confidence") is not None and np.isfinite(float(r["confidence"]))
+    ]
+    if confidences:
+        confidence_distribution = {
+            "count": len(confidences),
+            "min": round(float(min(confidences)), 4),
+            "p25": _percentile(confidences, 0.25),
+            "median": _percentile(confidences, 0.50),
+            "p75": _percentile(confidences, 0.75),
+            "max": round(float(max(confidences)), 4),
+            "mean": round(float(statistics.mean(confidences)), 4),
+        }
+    else:
+        confidence_distribution = {
+            "count": 0,
+            "min": None,
+            "p25": None,
+            "median": None,
+            "p75": None,
+            "max": None,
+            "mean": None,
+        }
+
+    far = round(oov_false_accepts / len(oov_records), 4) if oov_records else None
+    frr = round(len(rejected) / total, 4) if total else 0.0
+
+    status_counts = Counter(str(r.get("status") or "unknown") for r in records if r["status"] != "recognized")
+    reason_counts = Counter(
+        str(r.get("rejection_reason") or r.get("status") or "rejected")
+        for r in records
+        if r["status"] != "recognized" or r.get("pred") is None
+    )
+    rejection_distribution = {
+        "totalRejectedOrNonAccepted": sum(status_counts.values()),
+        "byStatus": dict(sorted(status_counts.items())),
+        "byReason": dict(sorted(reason_counts.items())),
+    }
+
+    per_participant: dict[str, dict[str, Any]] = {}
+    grouped_p: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in in_vocab:
+        pid = r.get("subject_id")
+        if pid:
+            grouped_p[str(pid)].append(r)
+    for pid, items in sorted(grouped_p.items()):
+        ans = [x for x in items if x["status"] == "recognized" and x["pred"] is not None]
+        corr = sum(1 for x in ans if x["pred"] == x["truth"])
+        per_participant[pid] = {
+            "samples": len(items),
+            "answered": len(ans),
+            "correct": corr,
+            "accuracy": round(corr / len(items), 4),
+            "accuracyWhenAnswered": round(corr / len(ans), 4) if ans else 0.0,
+            "rejectionRate": round((len(items) - len(ans)) / len(items), 4),
+        }
+
+    participant_count = len({r.get("subject_id") for r in records if r.get("subject_id")})
+    eval_tier = evaluation_type if evaluation_type in EVALUATION_TIERS else "unspecified_tier"
 
     return {
         "evaluationType": evaluation_type,
+        "evaluationTier": eval_tier,
+        "smallSampleWarning": total < 30 or participant_count < 5,
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "sampleCount": len(records),
         "inVocabCount": total,
         "oovNegativeCount": len(oov_records),
-        "participants": len({r.get("subject_id") for r in records if r.get("subject_id")}),
+        "participants": participant_count,
         "sessions": len({(r.get("subject_id"), r.get("session_id")) for r in records}),
         "metrics": {
             "overallAccuracy": round(correct / total, 4) if total else 0.0,
             "accuracyWhenAnswered": round(correct / len(answered), 4) if answered else 0.0,
             "coverage": round(len(answered) / total, 4) if total else 0.0,
-            "unknownRejectionRate": round(len(rejected) / total, 4) if total else 0.0,
+            "unknownRejectionRate": frr,
+            "falseRejectionRate": frr,
             "inVocabFalseRecognitionRate": round(wrong_accepted / total, 4) if total else 0.0,
-            "oovFalseRecognitionRate": (
-                round(oov_false_accepts / len(oov_records), 4) if oov_records else None
-            ),
+            "oovFalseRecognitionRate": far,
+            "falseAcceptanceRate": far,
             "macroPrecision": round(statistics.mean(precisions), 4) if precisions else 0.0,
             "macroRecall": round(statistics.mean(recalls), 4) if recalls else 0.0,
             "macroF1": round(statistics.mean(f1s), 4) if f1s else 0.0,
         },
+        "confidenceIntervals": {
+            "overallAccuracy": _wilson_ci(correct, total),
+            "coverage": _wilson_ci(len(answered), total),
+            "falseRejectionRate": _wilson_ci(len(rejected), total),
+            "falseAcceptanceRate": _wilson_ci(oov_false_accepts, len(oov_records)) if oov_records else None,
+            "note": (
+                "Wilson 95% confidence intervals omitted when n < 10 to avoid overinterpreting small sample sizes."
+            ),
+        },
+        "rejectionDistribution": rejection_distribution,
+        "perParticipant": per_participant,
+        "confidenceDistribution": confidence_distribution,
         "stability": {
             "sequenceCount": len(streams),
             "consecutivePairCount": pair_total,
@@ -308,9 +411,11 @@ def evaluate_consented_dataset(
                 total_ms = (time.perf_counter() - t0) * 1000.0
                 status = "no_hand"
                 pred = None
+                confidence = 0.0
                 classify_ms = 0.0
             else:
                 t1 = time.perf_counter()
+                confidence = 0.0
                 try:
                     feats = extract_landmark_features(
                         obs.landmarks,
@@ -318,6 +423,7 @@ def evaluate_consented_dataset(
                         aspect_ratio=aspect_ratio,
                     )
                     cls_out = classifier.predict(feats)
+                    confidence = round(float(cls_out.confidence), 4)
                     if obs.too_small:
                         status, pred = "unknown", None
                     elif cls_out.rejected or not cls_out.gesture_id:
@@ -341,6 +447,7 @@ def evaluate_consented_dataset(
                     "truth": rec["label"],
                     "pred": pred,
                     "status": status,
+                    "confidence": confidence,
                     "detect_ms": detect_ms,
                     "classify_ms": classify_ms,
                     "total_ms": total_ms,
@@ -364,6 +471,50 @@ def evaluate_consented_dataset(
     report["datasetDir"] = str(dataset_dir)
     report["unconsentedSkipped"] = unconsented_skipped
     return report
+
+
+def check_participant_leakage(
+    train_records: list[dict[str, Any]],
+    eval_records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Verify strict participant-disjoint isolation between train and evaluation sets."""
+    train_ids = {
+        str(r.get("subject_id")).strip().lower()
+        for r in train_records
+        if str(r.get("subject_id") or "").strip()
+        and str(r.get("subject_id")).strip().lower() != "unknown_subject"
+    }
+    eval_ids = {
+        str(r.get("subject_id")).strip().lower()
+        for r in eval_records
+        if str(r.get("subject_id") or "").strip()
+        and str(r.get("subject_id")).strip().lower() != "unknown_subject"
+    }
+    shared = sorted(train_ids & eval_ids)
+    return {
+        "leakageFree": len(shared) == 0,
+        "sharedParticipantIds": shared,
+        "trainParticipants": len(train_ids),
+        "evalParticipants": len(eval_ids),
+    }
+
+
+def build_pending_human_evaluation_status(dataset_dir: Path | str | None = None) -> dict[str, Any]:
+    """Return an explicit status report when consented human evaluation recordings do not yet exist."""
+    checked_path = Path(dataset_dir) if dataset_dir is not None else None
+    manifest_exists = bool(checked_path and (checked_path / "manifest.jsonl").exists())
+    return {
+        "evaluationType": "real_human_recorded",
+        "status": "ready_to_evaluate" if manifest_exists else "pending_consented_human_dataset",
+        "humanCorpusAvailable": manifest_exists,
+        "manifestPath": str(checked_path / "manifest.jsonl") if checked_path else None,
+        "reportedHumanMetrics": None,
+        "note": (
+            "Consented human manifest present; run evaluate_consented_dataset to measure held-out performance."
+            if manifest_exists
+            else "Real human evaluation is pending consented multi-participant capture; synthetic fixtures are strictly separated."
+        ),
+    }
 
 
 def main() -> None:

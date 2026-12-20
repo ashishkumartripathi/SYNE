@@ -1,0 +1,58 @@
+{
+  "id": "signary-landmark-ml-local_custom_3-20261206-105213",
+  "dataset_id": "local_custom_3",
+  "classes": [
+    "closed_fist",
+    "ok_sign"
+  ],
+  "metrics": {
+    "test_samples": 2,
+    "accuracy": 1.0,
+    "macro_precision": 0.5,
+    "macro_recall": 0.5,
+    "macro_f1": 0.5,
+    "ood_false_acceptance_rate": 0.4667,
+    "median_latency_ms": 75.535,
+    "confusion_matrix": {
+      "labels": [
+        "closed_fist",
+        "ok_sign"
+      ],
+      "matrix": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          2
+        ]
+      ]
+    },
+    "validation_leaderboard": [
+      {
+        "algorithm": "extra_trees",
+        "val_accuracy": 1.0,
+        "val_macro_f1": 1.0
+      },
+      {
+        "algorithm": "random_forest",
+        "val_accuracy": 1.0,
+        "val_macro_f1": 1.0
+      },
+      {
+        "algorithm": "rbf_svm",
+        "val_accuracy": 1.0,
+        "val_macro_f1": 1.0
+      }
+    ],
+    "split_strategy": "subject_group_shuffle_split"
+  },
+  "training_config": {
+    "selected_algorithm": "extra_trees",
+    "feature_dim": 79,
+    "min_test_f1_gate": 0.7,
+    "seed": 42
+  },
+  "validated": false
+}

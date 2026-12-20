@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   DEFAULT_TRANSCRIPT_CONFIG,
   advance,
@@ -10,7 +10,7 @@ import {
   type TranscriptState,
   initialTranscript,
 } from '../lib/transcript'
-import type { Prediction } from '../lib/types'
+import type { GestureRef, Prediction } from '../lib/types'
 
 export interface TranscriptApi {
   text: string
@@ -19,6 +19,7 @@ export interface TranscriptApi {
   holding: boolean
   lastEvent: CommitEvent | null
   feed: (prediction: Prediction) => void
+  commitGesture: (gesture: GestureRef) => CommitEvent | null
   setText: (value: string) => void
   undo: () => void
   clear: () => void
@@ -32,12 +33,57 @@ export interface TranscriptApi {
  */
 export function useTranscript(): TranscriptApi {
   const [state, setState] = useState<TranscriptState>(initialTranscript)
+  const stateRef = useRef(state)
+  useEffect(() => {
+    stateRef.current = state
+  }, [state])
 
   const feed = useCallback((prediction: Prediction) => {
     const now = performance.now()
-    setState((previous) =>
-      advance(previous, { status: prediction.status, gesture: prediction.gesture }, now, DEFAULT_TRANSCRIPT_CONFIG).state,
-    )
+    setState((previous) => {
+      const next = advance(previous, { status: prediction.status, gesture: prediction.gesture }, now, DEFAULT_TRANSCRIPT_CONFIG).state
+      stateRef.current = next
+      return next
+    })
+  }, [])
+
+  const commitGesture = useCallback((gesture: GestureRef): CommitEvent | null => {
+    const now = performance.now()
+    const previous = stateRef.current
+    const cfg = DEFAULT_TRANSCRIPT_CONFIG
+    if (gesture.kind === 'rest' || gesture.label === 'nothing') return null
+    let nextText = previous.text
+    let kind: CommitEvent['kind'] = 'insert'
+    if (gesture.label === 'space' || gesture.id === 'space') {
+      kind = 'space'
+      nextText = previous.text.endsWith(' ') || previous.text.length === 0 ? previous.text : (previous.text + ' ').slice(0, cfg.maxLength)
+    } else if (gesture.label === 'del' || gesture.id === 'del') {
+      kind = 'delete'
+      nextText = previous.text.slice(0, -1)
+    } else if (previous.text.length < cfg.maxLength) {
+      const prefix =
+        gesture.kind === 'word' && previous.text.length > 0 && !previous.text.endsWith(' ')
+          ? ' '
+          : ''
+      nextText = (previous.text + prefix + gesture.display).slice(0, cfg.maxLength)
+    }
+    const emitted: CommitEvent = {
+      kind,
+      label: gesture.label,
+      display: gesture.display,
+      at: now,
+      text: nextText,
+    }
+    const nextState: TranscriptState = {
+      ...previous,
+      text: nextText,
+      pending: null,
+      lastCommitted: { label: gesture.label, at: now },
+      lastEvent: emitted,
+    }
+    stateRef.current = nextState
+    setState(nextState)
+    return emitted
   }, [])
 
   const setText = useCallback((value: string) => {
@@ -77,12 +123,13 @@ export function useTranscript(): TranscriptApi {
       holding: isHolding(state, performance.now()),
       lastEvent: state.lastEvent,
       feed,
+      commitGesture,
       setText,
       undo,
       clear,
       appendSpace,
       resetPending,
     }),
-    [state, feed, setText, undo, clear, appendSpace, resetPending],
+    [state, feed, commitGesture, setText, undo, clear, appendSpace, resetPending],
   )
 }

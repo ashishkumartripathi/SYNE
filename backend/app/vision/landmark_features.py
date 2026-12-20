@@ -120,6 +120,10 @@ def extract_landmark_features(
     xy = pts[:, :2]
     x_min, y_min = float(np.min(xy[:, 0])), float(np.min(xy[:, 1]))
     x_max, y_max = float(np.max(xy[:, 0])), float(np.max(xy[:, 1]))
+    if x_min < -0.5 or x_max > 1.5 or y_min < -0.5 or y_max > 1.5 or float(np.max(np.abs(pts[:, 2]))) > 2.0:
+        raise LandmarkValidationError(
+            "Hand landmarks fall outside plausible normalized image coordinate bounds [-0.5, 1.5]."
+        )
     bbox_area = max(0.0, x_max - x_min) * max(0.0, y_max - y_min)
     if bbox_area < 1e-4:
         raise LandmarkValidationError("Hand bounding box area is too small or collapsed.")
@@ -144,6 +148,30 @@ def extract_landmark_features(
     palm_size = max(palm_len_3d, palm_width_3d, 1e-4)
     if palm_len_2d < 1e-4 and palm_len_3d < 1e-4:
         raise LandmarkValidationError("Degenerate palm scale detected.")
+    if palm_len_3d < 0.25 * palm_size or palm_width_3d < 0.15 * palm_size:
+        raise LandmarkValidationError("Anatomically implausible collapsed palm geometry.")
+
+    # Anatomical plausibility: verify individual digit bone-chain lengths relative to palm size
+    # so collapsed/co-located fingers cannot pass geometric validation as a fist.
+    digit_chains = (
+        ("thumb", (THUMB_CMC, THUMB_MCP, THUMB_IP, THUMB_TIP)),
+        ("index", (INDEX_MCP, INDEX_PIP, INDEX_DIP, INDEX_TIP)),
+        ("middle", (MIDDLE_MCP, MIDDLE_PIP, MIDDLE_DIP, MIDDLE_TIP)),
+        ("ring", (RING_MCP, RING_PIP, RING_DIP, RING_TIP)),
+        ("pinky", (PINKY_MCP, PINKY_PIP, PINKY_DIP, PINKY_TIP)),
+    )
+    short_digits = 0
+    for digit_name, chain in digit_chains:
+        seg_lens = [float(np.linalg.norm(iso[chain[k + 1]] - iso[chain[k]])) for k in range(3)]
+        chain_ratio = sum(seg_lens) / palm_size
+        if chain_ratio < 0.10 or chain_ratio > 3.5:
+            raise LandmarkValidationError(
+                f"Anatomically implausible {digit_name} bone-chain ratio ({chain_ratio:.3f}x palm)."
+            )
+        if chain_ratio < 0.18:
+            short_digits += 1
+    if short_digits > 1:
+        raise LandmarkValidationError("Multiple collapsed or degenerate digit bone chains detected.")
 
     # Translation & scale normalization
     centered = (iso - iso[WRIST]) / palm_size
